@@ -125,6 +125,28 @@ namespace VisionPlatform.Flow
             // 键名统一用 RoiShape —— Search* 的老节点没有这个键，取到 0（矩形），行为不变。
             int shape = node.GetInt("RoiShape", 0);
 
+            // 圆形优先用「圆心 + 直径」（参数面板在圆形下只显示这三项）。
+            // 兼容：旧方案 / 画布写回的外接框仍然有效 —— 新字段没填时走下面的外接框逻辑。
+            if (shape == 2)
+            {
+                int ccx = node.GetInt("RoiCx", int.MinValue);
+                int ccy = node.GetInt("RoiCy", int.MinValue);
+                int cdia = node.GetInt("RoiDiameter", 0);
+                if (ccx != int.MinValue && ccy != int.MinValue && cdia > 0)
+                {
+                    int half = cdia / 2;
+                    return new SearchRegion
+                    {
+                        Kind = SearchRegionKind.Circle,
+                        Rect = new Rectangle(
+                            (int)Math.Round(ccx - offsetX) - half,
+                            (int)Math.Round(ccy - offsetY) - half,
+                            cdia, cdia),
+                        AngleDeg = 0.0
+                    };
+                }
+            }
+
             // 【必须先判宽高再构造 Rectangle】宽或高为负时 new Rectangle(...) 自己就抛
             // ArgumentException("参数无效")，而且是在调用方 try 之外求值 —— 表现为
             // "节点执行异常（参数无效）"，堆栈里还看不到是谁。

@@ -1677,9 +1677,19 @@ namespace VisionPlatform.UI
                 // 拖拽仍然是"拖一个外接框"，语义与圆形一致（拖出来的矩形就是这个圆的外接框），
                 // 所以不需要另做一套圆形拖拽交互。
                 int shape = node.GetInt(spec.PrimaryKey == "TemplateX" ? "TemplateShape" : "RoiShape", 0);
-                if (shape == 2 && gw > 0f && gh > 0f)
-                    return new CircleShape(new PointF(gx + gw * 0.5f, gy + gh * 0.5f),
-                                           Math.Min(gw, gh) * 0.5f);
+                if (shape == 2)
+                {
+                    // 圆形优先用「圆心 + 直径」；旧方案只有外接框时用外接框换算
+                    int ccx = node.GetInt("RoiCx", int.MinValue);
+                    int ccy = node.GetInt("RoiCy", int.MinValue);
+                    int cdia = node.GetInt("RoiDiameter", 0);
+                    if (ccx != int.MinValue && ccy != int.MinValue && cdia > 0)
+                        return new CircleShape(new PointF(ccx, ccy), cdia * 0.5f);
+
+                    if (gw > 0f && gh > 0f)
+                        return new CircleShape(new PointF(gx + gw * 0.5f, gy + gh * 0.5f),
+                                               Math.Min(gw, gh) * 0.5f);
+                }
 
                 return new RectangleShape(gx, gy, gw, gh);
             }
@@ -2768,11 +2778,20 @@ namespace VisionPlatform.UI
                 if (cw0 < 0) cw0 = 0;
                 if (ch0 < 0) ch0 = 0;
 
+                // 圆心 + 直径（参数面板圆形下显示的三项）
+                node.Set("RoiCx", (int)Math.Round(cs.Center.X));
+                node.Set("RoiCy", (int)Math.Round(cs.Center.Y));
+                node.Set("RoiDiameter", cw0);
+
+                // 外接框同步写：只看外接框的算法（预处理 / 滤波 / 匹配）仍能拿到正确范围，
+                // 也让"把形状切回矩形"时结果不退化成 0。
                 node.Set(spec.X, cx0);
                 node.Set(spec.Y, cy0);
                 node.Set(spec.W, cw0);
                 node.Set(spec.H, ch0);
-                SyncAndReport(node, spec, string.Format("X={0}, Y={1}, 直径 {2}", cx0, cy0, cw0));
+
+                SyncAndReport(node, spec, string.Format("圆心 ({0},{1}) 直径 {2}",
+                    (int)Math.Round(cs.Center.X), (int)Math.Round(cs.Center.Y), cw0));
             }
             else if (spec.Kind == DrawShapeKind.Line)
             {

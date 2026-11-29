@@ -119,6 +119,21 @@ namespace VisionPlatform.Flow
         public string LiveSource { get; set; }
 
         /// <summary>
+        /// 条件显示：仅当 <see cref="VisibleWhenKey"/> 那个参数的值等于 <see cref="VisibleWhenValue"/>
+        /// 时才渲染这一行（两者任一为空 = 总是显示）。
+        /// <para>
+        /// 【为什么需要】搜索区域有三种形状，各自的参数语义不同：矩形要 X/Y/宽/高，
+        /// 圆形要圆心/直径。全列出来用户不知道该填哪几个 —— 尤其圆形下"宽"和"高"
+        /// 其实是同一个直径，填了不一致还会被静默取小边。
+        /// </para>
+        /// <para>只影响界面渲染，与 Key / 默认值 / 落盘无关；隐藏的参数仍在节点里。</para>
+        /// </summary>
+        public string VisibleWhenKey { get; set; }
+
+        /// <summary>条件显示的目标值（与 <see cref="VisibleWhenKey"/> 配合）。</summary>
+        public string VisibleWhenValue { get; set; }
+
+        /// <summary>
         /// 是否为「不常用」参数：true 时 <c>NodeParamPanel</c> 把它收进默认折叠的
         /// 「高级参数」区，避免参数多的节点（形状匹配 / 模板匹配 / Blob / 卡尺）一打开就是一长条。
         /// <para>它<strong>只影响界面归组</strong>，与 Key、默认值、取值范围、落盘完全无关，

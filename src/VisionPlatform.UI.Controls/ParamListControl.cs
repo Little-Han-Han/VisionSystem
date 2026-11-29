@@ -35,6 +35,9 @@ namespace VisionPlatform.UI
         private IParamOptionProvider _options;
         private bool _updating;
 
+        /// <summary>标题后缀（整表重建时要用）。</summary>
+        private string _titleSuffix;
+
         /// <summary>参数被用户修改时触发。</summary>
         public event EventHandler ParamsChanged;
 
@@ -87,6 +90,7 @@ namespace VisionPlatform.UI
         {
             _table = table;
             _store = store;
+            _titleSuffix = titleSuffix;
 
             if (table == null || table.Fields == null || table.Fields.Count == 0)
             {
@@ -208,6 +212,7 @@ namespace VisionPlatform.UI
             foreach (NodeParamField f in table.Fields)
             {
                 if (f == null) continue;
+                if (!IsFieldVisible(f)) continue;      // 条件显示：形状不同，参数不同
 
                 if (f.Kind == NodeParamKind.Group)
                 {
@@ -768,6 +773,52 @@ namespace VisionPlatform.UI
             RaiseParamsChanged();
         }
 
+        /// <summary>按 <see cref="NodeParamField.VisibleWhenKey"/> 判断这行该不该显示。</summary>
+        private bool IsFieldVisible(NodeParamField f)
+        {
+            if (f == null || string.IsNullOrEmpty(f.VisibleWhenKey)) return true;
+            if (_store == null) return true;
+
+            // 取值：节点里没有该键时回落到字段声明，再没有就当作"显示"——
+            // 宁可多显示一行，也不要因为缺值把整组参数藏起来让人找不到。
+            string raw = _store.Has(f.VisibleWhenKey) ? _store.Get(f.VisibleWhenKey) : null;
+            if (string.IsNullOrEmpty(raw)) return true;
+
+            // 支持多值：VisibleWhenValue = "0|1" 表示"矩形或旋转矩形"都显示。
+            // 搜索区域的 X/Y/宽/高 就是这样——矩形和旋转矩形共用，圆形换成圆心/直径。
+            string v = raw.Trim();
+            if (f.VisibleWhenValue.IndexOf('|') >= 0)
+            {
+                string[] parts = f.VisibleWhenValue.Split('|');
+                for (int i = 0; i < parts.Length; i++)
+                    if (string.Equals(v, parts[i], StringComparison.Ordinal)) return true;
+                return false;
+            }
+            return string.Equals(v, f.VisibleWhenValue, StringComparison.Ordinal);
+        }
+
+        /// <summary>该键的值变化是否会影响其它字段的可见性（需要整表重建）。</summary>
+        private bool AffectsVisibility(string key)
+        {
+            if (_table == null || _table.Fields == null || string.IsNullOrEmpty(key)) return false;
+            foreach (NodeParamField f in _table.Fields)
+                if (f != null && string.Equals(f.VisibleWhenKey, key, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        /// <summary>整表重建并尽量保持滚动位置（条件显示切换时用）。</summary>
+        private void RebuildKeepScroll()
+        {
+            if (_table == null) return;
+            int scroll = 0;
+            try { scroll = _body.VerticalScroll.Value; } catch (Exception) { }
+
+            SetModel(_table, _store, _titleSuffix);
+
+            try { _body.VerticalScroll.Value = scroll; } catch (Exception) { }
+        }
+
         private void OnEnumChanged(object sender, EventArgs e)
         {
             if (_updating || _store == null) return;
@@ -783,6 +834,10 @@ namespace VisionPlatform.UI
 
             _store.SetText(f.Key, o.Value);
             RaiseParamsChanged();
+
+            // 形状这类"控制其它字段可见性"的枚举：值一变就整表重建，
+            // 否则下面的 X/Y/宽/高 不会跟着换成圆心/直径。
+            if (AffectsVisibility(f.Key)) RebuildKeepScroll();
         }
 
         private static string FileDialogKind(NodeParamField f)

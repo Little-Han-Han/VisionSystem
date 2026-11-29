@@ -406,6 +406,11 @@ namespace VisionPlatform.Modules
                     Add(list, "RoiY", "0");
                     Add(list, "RoiW", "0");
                     Add(list, "RoiH", "0");
+                    Add(list, "RoiAngle", "0");
+                    // 圆形专用（与上面的外接框是同一区域的两种表达）
+                    Add(list, "RoiCx", "0");
+                    Add(list, "RoiCy", "0");
+                    Add(list, "RoiDiameter", "0");
                     // 阈值 0 = 用模型自带的（训练时按训练集分数分布算出来的那个）
                     Add(list, "Threshold", "0");
                     Add(list, "MinArea", "20");       // 缺陷连通域最小面积（px）

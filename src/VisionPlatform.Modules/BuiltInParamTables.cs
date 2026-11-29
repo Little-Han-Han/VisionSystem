@@ -96,6 +96,17 @@ namespace VisionPlatform.Modules
         // ⚠ 8 个辅助的 advanced 都是「可选参数且排在最后」：既有调用点不传即 false，
         //   逐字保持原有的 Key / 顺序 / 默认值，只追加标记。
 
+        /// <summary>
+        /// 给字段挂"条件显示"：仅当 <paramref name="key"/> 的值等于 <paramref name="value"/> 时渲染。
+        /// <paramref name="value"/> 支持 <c>"0|1"</c> 多值（矩形或旋转矩形）。
+        /// <para>只影响界面渲染，参数键与默认值不变。</para>
+        /// </summary>
+        private static NodeParamField When(NodeParamField f, string key, string value)
+        {
+            if (f != null) { f.VisibleWhenKey = key; f.VisibleWhenValue = value; }
+            return f;
+        }
+
         private static NodeParamField Group(string title, bool advanced = false)
         {
             return new NodeParamField { Kind = NodeParamKind.Group, Label = title, Advanced = advanced };
@@ -470,6 +481,10 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Int("SearchH", "高", 0, 100000, "0"));
             t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
                 "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"));
+            // 圆形专用（与上面的外接框是同一区域的两种表达）
+            t.Fields.Add(When(Int("RoiCx", "圆心 X", -100000, 100000, "0", "圆心横坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiCy", "圆心 Y", -100000, 100000, "0", "圆心纵坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiDiameter", "直径", 0, 200000, "0", "圆形直径（像素）；0 = 不限制"), "RoiShape", "2"));
 
             t.Fields.Add(Group("匹配"));
             t.Fields.Add(Dbl("AngleStart", "起始角(°)", -360, 360, 2, 1m, "-10"));
@@ -1248,12 +1263,23 @@ namespace VisionPlatform.Modules
                 new[] { "矩形", "旋转矩形", "圆形" },
                 new[] { "0", "1", "2" },
                 "圆形在此节点近似生效：圆外像素被涂成背景均值，圆周附近可能有轻微误报。"));
-            t.Fields.Add(Int("RoiX", "X", -100000, 100000, "0"));
-            t.Fields.Add(Int("RoiY", "Y", -100000, 100000, "0"));
-            t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0",
+            // 矩形 / 旋转矩形
+            t.Fields.Add(When(Int("RoiX", "X", -100000, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiY", "Y", -100000, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiW", "宽", 0, 100000, "0",
                 "异常检测最怕「视野里有多余东西」（反光、夹具、背景），ROI 收到产品表面上，误报会少一个量级。"
-                + "接了位置修正时，ROI 会随工件平移；工件有旋转时会把图**旋正**后再检测（不是只取外接框）"));
-            t.Fields.Add(Int("RoiH", "高", 0, 100000, "0"));
+                + "接了位置修正时，ROI 会随工件平移；工件有旋转时会把图**旋正**后再检测（不是只取外接框）"),
+                "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiH", "高", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Dbl("RoiAngle", "自身角度", -180, 180, 2, 1m, "0",
+                "区域自身的倾斜（度）。非 0 时会把图旋正后再检测，比只取外接框准"),
+                "RoiShape", "0|1"));
+
+            // 圆形
+            t.Fields.Add(When(Int("RoiCx", "圆心 X", -100000, 100000, "0", "圆心横坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiCy", "圆心 Y", -100000, 100000, "0", "圆心纵坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiDiameter", "直径", 0, 200000, "0",
+                "圆形直径（像素）；0 = 不限制"), "RoiShape", "2"));
 
             t.Fields.Add(Group("判定"));
             t.Fields.Add(Dbl("Threshold", "判定得分", 0.02m, 1, 3, 0.01m, "0.5",
@@ -1296,13 +1322,25 @@ namespace VisionPlatform.Modules
                 new[] { "0", "1", "2" },
                 "旋转矩形绕中心转动；圆形取宽高较小者为直径。圆形只在「按区域内统计」的算法上近似生效"
                 + "（圆外像素被涂成背景均值）；要写回原图的算法（预处理/图像滤波）仍按外接框。"));
-            t.Fields.Add(Int("RoiX", "X", -100000, 100000, "0"));
-            t.Fields.Add(Int("RoiY", "Y", -100000, 100000, "0"));
-            t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0",
-                widthTip ?? "限定只在该框内处理；接了位置修正时框会跟随工件平移（带旋转时逐位置类算法会先旋正）"));
-            t.Fields.Add(Int("RoiH", "高", 0, 100000, "0"));
-            t.Fields.Add(Dbl("RoiAngle", "自身角度", -180, 180, 2, 1m, "0",
-                "区域自身的倾斜（度，顺时针为正）。非 0 时逐位置类算法会旋正后再处理"));
+            // 矩形 / 旋转矩形：X / Y / 宽 / 高（+ 角度）
+            t.Fields.Add(When(Int("RoiX", "X", -100000, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiY", "Y", -100000, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiW", "宽", 0, 100000, "0",
+                widthTip ?? "限定只在该框内处理；接了位置修正时框会跟随工件平移（带旋转时逐位置类算法会先旋正）"),
+                "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiH", "高", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Dbl("RoiAngle", "自身角度", -180, 180, 2, 1m, "0",
+                "区域自身的倾斜（度，顺时针为正）。非 0 时逐位置类算法会旋正后再处理"),
+                "RoiShape", "0|1"));
+
+            // 圆形：圆心 + 直径（与上面的外接框是同一块区域的两种表达，运行时换算）
+            t.Fields.Add(When(Int("RoiCx", "圆心 X", -100000, 100000, "0",
+                "圆心横坐标；与「圆心 Y / 直径」一起定义圆形区域"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiCy", "圆心 Y", -100000, 100000, "0",
+                "圆心纵坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiDiameter", "直径", 0, 200000, "0",
+                "圆形直径（像素）。0 = 不限制；填了直径就按圆处理，外接框由系统换算"),
+                "RoiShape", "2"));
         }
 
         /// <summary>异常检测模型下拉的选项来源 Key（模块包在 Register 时注册实现）。</summary>
