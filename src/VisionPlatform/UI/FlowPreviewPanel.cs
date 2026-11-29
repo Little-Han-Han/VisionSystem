@@ -51,9 +51,9 @@ namespace VisionPlatform.UI
 
         // FR-12：选中节点时叠加的 ROI 轮廓。ShowFrame 每 33 ms ClearShapes + 重新 Add，
         // 因此这里存的是「模板」，真图形每帧重放（与 _hlNodeId 的高亮机制同理）。
-        private RotatedRectShape _roiOutline;
+        private IGeometryShape _roiOutline;          // 可能是旋转矩形，也可能是圆（RoiShape=2）
         private string _roiOutlineLabel = "";
-        private RotatedRectShape _roiOutlineShape;                  // 当前已加进 viewer 的那一个
+        private IGeometryShape _roiOutlineShape;                    // 当前已加进 viewer 的那一个
 
         // 结果表格点行后要突出的目标。ShowFrame 每 33ms 会 ClearShapes + 重新 Add，
         // 高亮会被冲掉，故记在这里、每次 ShowFrame 末尾重新施加（见 ShowFrame）。
@@ -814,7 +814,7 @@ namespace VisionPlatform.UI
         /// 真正的图形在每帧 <see cref="ShowFrame"/> 末尾重放 —— 否则会被 33 ms 的
         /// <c>ClearShapes</c> 立刻冲掉（与结果行高亮同一个机制）。
         /// </summary>
-        public void SetRoiOutline(RotatedRectShape outline, string label)
+        public void SetRoiOutline(IGeometryShape outline, string label)
         {
             _roiOutline = outline;
             _roiOutlineLabel = label ?? "";
@@ -849,12 +849,25 @@ namespace VisionPlatform.UI
 
             if (_roiOutline == null || _roiPicking) return;
 
-            var shape = new RotatedRectShape(_roiOutline.Center, _roiOutline.Width,
-                                             _roiOutline.Height, _roiOutline.AngleDeg);
+            // 按类型重建（不能改原实例：它可能还被别处引用）
+            IGeometryShape shape;
+            RotatedRectShape rr = _roiOutline as RotatedRectShape;
+            CircleShape cc = _roiOutline as CircleShape;
+            if (rr != null)
+            {
+                shape = new RotatedRectShape(rr.Center, rr.Width, rr.Height, rr.AngleDeg);
+                ((RotatedRectShape)shape).Label = _roiOutlineLabel;
+            }
+            else if (cc != null)
+            {
+                shape = new CircleShape(cc.Center, cc.Radius);
+                ((CircleShape)shape).Label = _roiOutlineLabel;
+            }
+            else return;
+
             shape.Name = "ROI轮廓";
             shape.IsEditable = false;                 // 只读叠加：鼠标选不中，不会误拖
             shape.StrokeColor = UiTheme.ColorAccent;
-            shape.Label = _roiOutlineLabel;
 
             viewer.Shapes.Add(shape);
             _roiOutlineShape = shape;

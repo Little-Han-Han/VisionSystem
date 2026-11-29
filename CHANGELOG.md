@@ -3,6 +3,37 @@
 > 版本号规则见 [README「版本管理」](README.md#8-版本管理)。
 > 每次发布前用 `version.bat <版本>` 同步程序集版本与本文件顶部版本块。
 
+## 1.0.17.2 — 2026-11-29
+
+**画布上的 ROI 轮廓按 `RoiShape` 画出圆形。**
+
+选了圆形却看不到圆，原因有两层：
+
+**① 轮廓被"类型强转"吞掉了。** `FlowForm` 更新 ROI 轮廓时写的是
+
+```csharp
+RotatedRectShape rr = ReadCurrentGeometry(node, spec) as RotatedRectShape;
+if (rr == null) { flowPreview.ClearRoiOutline(); return; }   // ← 圆形走到这里就不画了
+```
+
+`ReadCurrentGeometry` 只产出矩形，形状字段完全没被读取。
+
+**② 现场看到的那个"矩形"其实是匹配结果框（`#1 1.00`），不是搜索区域。**
+搜索区域在圆形模式下**一个都没画**（被 ① 吞掉），所以画面上只剩匹配框 ——
+很容易误判成"搜索区域画成了矩形"。
+
+改动：
+
+- `ReadCurrentGeometry` 按 `RoiShape`（模板组按 `TemplateShape`）返回 `CircleShape`：
+  外接框中心 + `min(宽,高)/2`。
+- `FlowPreviewPanel` 的 ROI 轮廓载体从 `RotatedRectShape` 放宽到 `IGeometryShape`
+  （`_roiOutline` / `_roiOutlineShape` / `SetRoiOutline`），`ReapplyRoiOutline` 按类型重建。
+- 圆形轮廓只跟随**平移**（圆对旋转不敏感），中心按位置修正换算。
+- **拖拽交互不变**：仍然是拖一个外接框 —— 拖出来的矩形就是这个圆的外接框，
+  语义一致，不需要另做一套圆形拖拽 / 手柄逻辑。
+
+- 回归：SmokeAlgo **492/0**；SmokeUi **1166/6**。
+
 ## 1.0.17.1 — 2026-11-29
 
 **修复"形状下拉只有 5 个节点有"——补齐到 10 个。**

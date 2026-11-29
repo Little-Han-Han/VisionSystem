@@ -1638,11 +1638,22 @@ namespace VisionPlatform.UI
             if (node == null) return null;
 
             if (spec.Kind == DrawShapeKind.Rect)
-                return new RectangleShape(
-                    (float)node.GetDouble(spec.X, 0.0),
-                    (float)node.GetDouble(spec.Y, 0.0),
-                    (float)node.GetDouble(spec.W, 0.0),
-                    (float)node.GetDouble(spec.H, 0.0));
+            {
+                float gx = (float)node.GetDouble(spec.X, 0.0);
+                float gy = (float)node.GetDouble(spec.Y, 0.0);
+                float gw = (float)node.GetDouble(spec.W, 0.0);
+                float gh = (float)node.GetDouble(spec.H, 0.0);
+
+                // 形状 = 圆形时，画面上就该是圆（外接框 → 圆心 + 半径）。
+                // 拖拽仍然是"拖一个外接框"，语义与圆形一致（拖出来的矩形就是这个圆的外接框），
+                // 所以不需要另做一套圆形拖拽交互。
+                int shape = node.GetInt(spec.PrimaryKey == "TemplateX" ? "TemplateShape" : "RoiShape", 0);
+                if (shape == 2 && gw > 0f && gh > 0f)
+                    return new CircleShape(new PointF(gx + gw * 0.5f, gy + gh * 0.5f),
+                                           Math.Min(gw, gh) * 0.5f);
+
+                return new RectangleShape(gx, gy, gw, gh);
+            }
 
             if (spec.Kind == DrawShapeKind.RotatedRect)
             {
@@ -2506,12 +2517,28 @@ namespace VisionPlatform.UI
             double h = node.GetDouble(spec.H, 0.0);
             if (w <= 0.0 || h <= 0.0) { flowPreview.ClearRoiOutline(); return; }
 
-            RotatedRectShape rr = ReadCurrentGeometry(node, spec) as RotatedRectShape;
-            if (rr == null) { flowPreview.ClearRoiOutline(); return; }
+            IGeometryShape geo = ReadCurrentGeometry(node, spec);
+            if (geo == null) { flowPreview.ClearRoiOutline(); return; }
+            RotatedRectShape rr = geo as RotatedRectShape;
 
             // 叠加轮廓要画在"工件**现在**所在的位置"：位置修正只改坐标不改像素，
             // 不套这一步，跑起来 ROI 框还停在示教位，看上去就是"没跟着工件走"。
             FlowRunResult last = (_controller != null) ? _controller.LastResult : null;
+
+            // 圆形：只跟随平移（圆对旋转不敏感），中心算对位置就够
+            CircleShape circle = geo as CircleShape;
+            if (circle != null)
+            {
+                PointF cc = circle.Center;
+                if (last != null && last.TransformValid && !last.TransformWarped && last.Transform != null)
+                    cc = last.Transform.ApplyToPoint(cc.X, cc.Y);
+
+                flowPreview.SetRoiOutline(new CircleShape(cc, circle.Radius),
+                    FlowPreviewPanel.FormatRotatedRoiLabel((float)w, (float)h, 0f));
+                return;
+            }
+
+            if (rr == null) { flowPreview.ClearRoiOutline(); return; }
             if (last != null && last.TransformValid && !last.TransformWarped && last.Transform != null)
             {
                 // 【必须用**完整**变换，不能只加 (dX, dY)】
