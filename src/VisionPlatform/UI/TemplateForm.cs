@@ -69,6 +69,12 @@ namespace VisionPlatform.UI
         private TemplateTrainer _trainer;
         private TemplateTrainResult _lastResult;
         private Bitmap _lastCrop;              // 待保存的模板裁剪图（本窗体持有）
+
+        /// <summary>模板区域形状：0 = 矩形，1 = 旋转矩形，2 = 圆形（与节点参数 TemplateShape 对应）。</summary>
+        private readonly int _templateShape;
+
+        /// <summary>模板区域自身角度（度），仅旋转矩形使用。</summary>
+        private readonly double _templateAngle;
         private Rectangle _lastRoi;            // 训练时实际使用的 ROI
         private int _lastFrameW;
         private int _lastFrameH;
@@ -114,8 +120,11 @@ namespace VisionPlatform.UI
         public TemplateForm(string algorithm, string flowId, string nodeId,
                             Rectangle templateRoi,
                             double contrast, int maxFeatures, double minFeatureDist,
-                            Func<Bitmap> frameProvider)
+                            Func<Bitmap> frameProvider,
+                            int templateShape = 0, double templateAngle = 0)
         {
+            _templateShape = templateShape;
+            _templateAngle = templateAngle;
             _algorithm = string.IsNullOrEmpty(algorithm) ? "ShapeMatch" : algorithm;
             _flowId = flowId ?? "";
             _nodeId = nodeId ?? "";
@@ -698,7 +707,7 @@ namespace VisionPlatform.UI
             _trainedMaxFeatures = maxFeatures;
             _trainedMinFeatureDist = minDist;
 
-            ReplaceCrop(CropForTemplate(frame, roi));
+            ReplaceCrop(CropForTemplate(frame, roi, _templateShape, _templateAngle));
 
             lblPoints.Text = IsNcc
                 ? "特征点数：—（NCC 不提取特征点）"
@@ -741,7 +750,7 @@ namespace VisionPlatform.UI
         }
 
         /// <summary>裁出模板图；ROI 无效（整帧）时直接复制整帧。</summary>
-        private static Bitmap CropForTemplate(Bitmap frame, Rectangle roi)
+        private static Bitmap CropForTemplate(Bitmap frame, Rectangle roi, int shape, double angleDeg)
         {
             if (frame == null) return null;
 
@@ -750,7 +759,70 @@ namespace VisionPlatform.UI
             Rectangle real = Rectangle.Intersect(roi, new Rectangle(0, 0, frame.Width, frame.Height));
             if (real.Width <= 0 || real.Height <= 0) return new Bitmap(frame);
 
+            // 圆形：裁外接框后把圆外涂成背景均值（模板本身就是"圆内的图案"）
+            if (shape == 2)
+            {
+                Bitmap circle = frame.Clone(real, frame.PixelFormat);
+                MaskCircleOutside(circle);
+                return circle;
+            }
+
+            // 旋转矩形：按角度把 ROI 内的内容旋正后取出。
+            // 【为什么保持 roi 尺寸】若按旋转后的外接框取，四个角会把大量背景带进模板，
+            // 特征点全落在背景上，匹配得分虚高。
+            if (shape == 1 && Math.Abs(angleDeg) > 1e-6)
+                return CropRotated(frame, real, angleDeg);
+
             return frame.Clone(real, frame.PixelFormat);
+        }
+
+        /// <summary>把 ROI 内的内容绕 ROI 中心反向旋转，使其"正放"。</summary>
+        private static Bitmap CropRotated(Bitmap frame, Rectangle roi, double angleDeg)
+        {
+            var dst = new Bitmap(roi.Width, roi.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(dst))
+            {
+                g.Clear(Color.Black);
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+
+                g.TranslateTransform(roi.Width / 2f, roi.Height / 2f);
+                g.RotateTransform((float)angleDeg);
+                g.TranslateTransform(-roi.X - roi.Width / 2f, -roi.Y - roi.Height / 2f);
+                g.DrawImage(frame, new Rectangle(0, 0, frame.Width, frame.Height));
+            }
+            return dst;
+        }
+
+        /// <summary>把圆外涂成背景均值（与搜索区域的圆形掩膜同一策略）。</summary>
+        private static void MaskCircleOutside(Bitmap bmp)
+        {
+            if (bmp == null) return;
+
+            float r = Math.Min(bmp.Width, bmp.Height) / 2f;
+            var c = new PointF(bmp.Width / 2f, bmp.Height / 2f);
+
+            int rs = 0, gs = 0, bs = 0, n = 0;
+            float rr = r * 1.06f;
+            for (int i = 0; i < 32; i++)
+            {
+                double a = i * Math.PI * 2.0 / 32.0;
+                int px = (int)Math.Round(c.X + rr * Math.Cos(a));
+                int py = (int)Math.Round(c.Y + rr * Math.Sin(a));
+                if (px < 0 || py < 0 || px >= bmp.Width || py >= bmp.Height) continue;
+                Color cc = bmp.GetPixel(px, py);
+                rs += cc.R; gs += cc.G; bs += cc.B; n++;
+            }
+            Color bg = n > 0 ? Color.FromArgb(rs / n, gs / n, bs / n) : Color.Black;
+
+            using (var g = Graphics.FromImage(bmp))
+            using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                path.FillMode = System.Drawing.Drawing2D.FillMode.Alternate;
+                path.AddRectangle(new Rectangle(0, 0, bmp.Width, bmp.Height));
+                path.AddEllipse(c.X - r, c.Y - r, r * 2f, r * 2f);
+                using (var brush = new SolidBrush(bg)) g.FillPath(brush, path);
+            }
         }
 
         private void UpdateTrainButton()

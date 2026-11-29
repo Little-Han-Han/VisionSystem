@@ -44,6 +44,9 @@ namespace VisionSystem.Controls.Geometry
         }
 
         public string Name { get; set; }
+
+        /// <summary>画在图形上的文字（与 RectangleShape / RotatedRectShape 对齐）。</summary>
+        public string Label { get; set; }
         public object Tag { get; set; }
         public Color StrokeColor { get; set; } = Color.Lime;
         public float LineWidth { get; set; } = 2f;

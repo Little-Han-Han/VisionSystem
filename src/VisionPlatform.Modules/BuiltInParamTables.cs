@@ -442,10 +442,16 @@ namespace VisionPlatform.Modules
             var t = new NodeParamTable { Type = FlowNodeType.ShapeMatch, Title = "形状匹配" };
 
             t.Fields.Add(Group("模板区域"));
+            t.Fields.Add(Enum("TemplateShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "决定「创建模板」时取哪块：旋转矩形按角度旋正后取，圆形把圆外涂成背景。"));
             t.Fields.Add(Int("TemplateX", "X", 0, 100000, "0"));
             t.Fields.Add(Int("TemplateY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("TemplateW", "宽", 0, 100000, "0"));
             t.Fields.Add(Int("TemplateH", "高", 0, 100000, "0"));
+            t.Fields.Add(Dbl("TemplateAngle", "角度", -180, 180, 2, 1m, "0",
+                "模板区域自身的倾斜（度）。仅「旋转矩形」形状使用。"));
             t.Fields.Add(Note("0 = 整图；工件会移动时必须框选模板区域，否则匹配会漂移失败。"));
 
             t.Fields.Add(Group("训练"));
@@ -454,6 +460,10 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Dbl("MinFeatureDist", "最小间距", 0, 100, 1, 0.5m, "2", "", true));
 
             t.Fields.Add(Group("搜索区域"));
+            t.Fields.Add(Enum("RoiShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "圆形在此节点按外接框搜索（匹配算法内部自带角度搜索），仅影响显示与结果过滤。"));
             t.Fields.Add(Int("SearchX", "X", 0, 100000, "0"));
             t.Fields.Add(Int("SearchY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("SearchW", "宽", 0, 100000, "0"));
@@ -488,6 +498,10 @@ namespace VisionPlatform.Modules
             var t = new NodeParamTable { Type = FlowNodeType.TemplateMatch, Title = "模板匹配(NCC)" };
 
             t.Fields.Add(Group("训练 ROI（0 = 整图）"));
+            t.Fields.Add(Enum("TemplateShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "决定「创建模板」时取哪块：旋转矩形按角度旋正后取，圆形把圆外涂成背景。"));
             t.Fields.Add(Int("TemplateX", "X", 0, 100000, "0"));
             t.Fields.Add(Int("TemplateY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("TemplateW", "宽", 0, 100000, "0"));
@@ -1252,6 +1266,11 @@ namespace VisionPlatform.Modules
         private static void AddSearchRegion(NodeParamTable t, string widthTip = null)
         {
             t.Fields.Add(Group("搜索区域（宽或高 = 0 时整幅）"));
+            t.Fields.Add(Enum("RoiShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "旋转矩形绕中心转动；圆形取宽高较小者为直径。圆形只在「按区域内统计」的算法上近似生效"
+                + "（圆外像素被涂成背景均值）；要写回原图的算法（预处理/图像滤波）仍按外接框。"));
             t.Fields.Add(Int("RoiX", "X", -100000, 100000, "0"));
             t.Fields.Add(Int("RoiY", "Y", -100000, 100000, "0"));
             t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0",

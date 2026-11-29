@@ -1268,7 +1268,7 @@ namespace VisionPlatform.Flow
             SearchRegion region = SearchRegion.FromNode(node, s.OffsetX, s.OffsetY);
             Rectangle usedRoi = Rectangle.Empty;
             bool roiAffine = false;
-            Bitmap cropOcr = region.Crop(input, s.Transform, out usedRoi, out roiAffine);
+            Bitmap cropOcr = region.Crop(input, s.Transform, out usedRoi, out roiAffine, true);   // 圆形：圆外涂背景
             AddRegionOutline(p, s, region, input.Width, input.Height, roiAffine, "OCR 区域");
             double offX = (cropOcr != null) ? usedRoi.X : 0.0;
             double offY = (cropOcr != null) ? usedRoi.Y : 0.0;
@@ -2493,7 +2493,7 @@ namespace VisionPlatform.Flow
             SearchRegion region = SearchRegion.FromNode(node, s.OffsetX, s.OffsetY);
             Rectangle usedRoi = Rectangle.Empty;
             bool roiAffine = false;
-            Bitmap crop = region.Crop(input, s.Transform, out usedRoi, out roiAffine);
+            Bitmap crop = region.Crop(input, s.Transform, out usedRoi, out roiAffine, true);   // 圆形：圆外涂背景
             AddRegionOutline(p, s, region, input.Width, input.Height, roiAffine, "目标识别区域");
             double offX = (crop != null) ? usedRoi.X : 0.0;
             double offY = (crop != null) ? usedRoi.Y : 0.0;
@@ -4891,7 +4891,7 @@ namespace VisionPlatform.Flow
                     if (!region.IsEmpty)
                     {
                         cropped = region.Crop(input, applyCorrection ? s.Transform : null,
-                                              out usedRoi, out blobAffine);
+                                              out usedRoi, out blobAffine, true);   // 圆形：圆外涂背景
                         if (cropped != null) analyzeOn = cropped;
                     }
                 }
@@ -6075,7 +6075,7 @@ namespace VisionPlatform.Flow
             SearchRegion region = SearchRegion.FromNode(node, s.OffsetX, s.OffsetY);
             Rectangle usedRoi = Rectangle.Empty;
             bool roiAffine = false;
-            Bitmap crop = region.Crop(s.Current, s.Transform, out usedRoi, out roiAffine);
+            Bitmap crop = region.Crop(s.Current, s.Transform, out usedRoi, out roiAffine, true);   // 圆形：圆外涂背景
             AddRegionOutline(p, s, region, s.Current.Width, s.Current.Height, roiAffine, "清晰度区域");
             try
             {
@@ -6385,7 +6385,8 @@ namespace VisionPlatform.Flow
         {
             // 统一到 SearchRegion：参数读取（Roi*/Search* 兼容）与旋正口径只有一处实现
             SearchRegion region = SearchRegion.FromNode(node, s.OffsetX, s.OffsetY);
-            return region.Crop(frame, s.Transform, out roiUsed, out affine);
+            // 圆形：圆外涂背景（这两个节点都是"只读、按区域内统计"，不会把图写回去）
+            return region.Crop(frame, s.Transform, out roiUsed, out affine, true);
         }
 
         /// <summary>

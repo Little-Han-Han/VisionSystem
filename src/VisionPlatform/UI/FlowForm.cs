@@ -2429,7 +2429,9 @@ namespace VisionPlatform.UI
                 node.GetDouble("Contrast", 30),
                 node.GetInt("MaxFeatures", 1500),
                 node.GetDouble("MinFeatureDist", 2),
-                GrabPreviewFrame))
+                GrabPreviewFrame,
+                node.GetInt("TemplateShape", 0),      // 0 矩形 / 1 旋转矩形 / 2 圆形
+                node.GetDouble("TemplateAngle", 0)))
             {
                 dlg.ShowDialog(this);
 

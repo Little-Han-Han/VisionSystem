@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using VisionSystem.Controls.Geometry;
 
@@ -9,19 +10,26 @@ namespace VisionPlatform.Flow
     /// <summary>
     /// 搜索区域的形状。
     /// <para>
-    /// 【为什么先只有矩形】非矩形区域不是"参数多一个枚举"那么简单：裁剪出来的图是矩形的，
-    /// 圆/多边形之外的像素必须靠**掩膜**告诉算法"这块不算"，否则圆形 ROI 退化成一个外接框。
-    /// 掩膜要一路传到原生库（PaDiM 的逐位置统计、NCC 的归一化、Blob 的连通域都得按掩膜算），
-    /// 属于下一阶段的改造。本枚举先把位置占住，参数表暂不暴露未实现的选项。
+    /// 【非矩形区域为什么需要"掩膜"】裁剪出来的图永远是矩形的。圆形区域之外的像素如果不处理，
+    /// 算法就会把外面的内容也当成区域内 —— 圆形 ROI 直接退化成一个外接框。所以圆形走
+    /// <see cref="SearchRegion.Crop"/> 的 <c>maskOutside</c>：把圆外像素涂成背景均值，
+    /// 让逐位置比对类算法"看不见"外面（近似精确，边界可能有轻微伪影，见该方法注释）。
+    /// </para>
+    /// <para>
+    /// 对<b>点过滤类</b>算法（颜色提取）和<b>显示</b>，圆形是<b>精确</b>的（走
+    /// <see cref="SearchRegion.ContainsPoint"/> 与 <see cref="SearchRegion.Outline"/>）。
     /// </para>
     /// </summary>
     public enum SearchRegionKind
     {
-        /// <summary>矩形（可带自身角度）。</summary>
+        /// <summary>轴对齐矩形。</summary>
         Rect = 0,
 
-        // Circle  = 1,   // 预留：圆形 / 椭圆，需要 native 掩膜
-        // Polygon = 2,   // 预留：多边形，需要 native 掩膜
+        /// <summary>旋转矩形（自身角度非 0）。</summary>
+        RotatedRect = 1,
+
+        /// <summary>圆形：<c>Rect</c> 是外接框，圆心取中心、半径取 min(宽,高)/2。</summary>
+        Circle = 2,
     }
 
     /// <summary>
@@ -40,32 +48,41 @@ namespace VisionPlatform.Flow
     /// 【统一成什么】<b>读取参数</b>和<b>坐标换算</b>收敛到本类；<b>怎么用</b>由各算法自己决定，
     /// 因为语义本来就不同，硬统一反而错：
     /// <list type="bullet">
-    /// <item><see cref="Crop"/>（旋正）—— 逐位置比对类：异常检测、字符识别；</item>
+    /// <item><see cref="Crop"/>（旋正，可带圆外掩膜）—— 逐位置比对类：异常检测、字符识别、OCR-DL；</item>
     /// <item><see cref="BoundsToFrame"/>（外接框）—— 需要"贴回原图"或内部自带角度搜索的：
-    ///   图像滤波、形状匹配、模板匹配；</item>
+    ///   图像滤波、预处理、形状匹配、模板匹配、条码；</item>
     /// <item><see cref="ContainsPoint"/>（精确判定）—— 只做点过滤的：颜色提取。</item>
     /// </list>
-    /// </para>
-    /// <para>
-    /// 【参数前缀兼容】历史节点用 <c>Search*</c>，新节点用 <c>Roi*</c>。读取时优先 <c>Roi*</c>、
-    /// 回退 <c>Search*</c>，因此老方案不用迁移；新节点一律只写 <c>Roi*</c>。
     /// </para>
     /// </summary>
     public sealed class SearchRegion
     {
-        /// <summary>形状。目前恒为 <see cref="SearchRegionKind.Rect"/>。</summary>
+        /// <summary>形状。</summary>
         public SearchRegionKind Kind { get; private set; }
 
         /// <summary>
-        /// 示教坐标下的矩形（<b>已减去裁剪偏移，未应用位置修正</b>）。宽或高 ≤ 0 表示"整幅"。
+        /// 示教坐标下的外接矩形（<b>已减去裁剪偏移，未应用位置修正</b>）。宽或高 ≤ 0 表示"整幅"。
+        /// <para>圆形时它是外接框，真实范围由 <see cref="Center"/> 与 <see cref="Radius"/> 决定。</para>
         /// </summary>
         public Rectangle Rect { get; private set; }
 
-        /// <summary>ROI 自身角度（度，顺时针为正，绕矩形中心）。0 = 正放。</summary>
+        /// <summary>区域自身角度（度，顺时针为正，绕矩形中心）。仅 <see cref="SearchRegionKind.RotatedRect"/> 有效。</summary>
         public double AngleDeg { get; private set; }
 
         /// <summary>是否"不限制区域"（宽或高 ≤ 0）。</summary>
         public bool IsEmpty { get { return Rect.Width <= 0 || Rect.Height <= 0; } }
+
+        /// <summary>是否圆形。</summary>
+        public bool IsCircle { get { return Kind == SearchRegionKind.Circle && !IsEmpty; } }
+
+        /// <summary>圆心（示教坐标）。</summary>
+        public PointF Center
+        {
+            get { return new PointF(Rect.X + Rect.Width / 2f, Rect.Y + Rect.Height / 2f); }
+        }
+
+        /// <summary>半径 = min(宽, 高) / 2（保证圆落在矩形内）。</summary>
+        public float Radius { get { return Math.Min(Rect.Width, Rect.Height) / 2f; } }
 
         private SearchRegion() { }
 
@@ -102,17 +119,25 @@ namespace VisionPlatform.Flow
             int y = node.GetInt(px + "Y", 0);
             int w = node.GetInt(px + "W", 0);
             int h = node.GetInt(px + "H", 0);
-            double ang = useSearchKeys ? 0.0 : node.GetDouble("RoiAngle", 0.0);
+            double ang = node.GetDouble("RoiAngle", 0.0);
+
+            // 形状：0 = 矩形（角度非 0 自动视为旋转矩形），1 = 旋转矩形，2 = 圆形。
+            // 键名统一用 RoiShape —— Search* 的老节点没有这个键，取到 0（矩形），行为不变。
+            int shape = node.GetInt("RoiShape", 0);
 
             // 【必须先判宽高再构造 Rectangle】宽或高为负时 new Rectangle(...) 自己就抛
             // ArgumentException("参数无效")，而且是在调用方 try 之外求值 —— 表现为
-            // "节点执行异常（参数无效）"，堆栈里还看不到是谁。旧版 ResolveRoi 有同样的早退，
-            // 统一到本类时漏掉了，被回归 T12b 抓到。
+            // "节点执行异常（参数无效）"，堆栈里还看不到是谁。
             if (w <= 0 || h <= 0) return Whole();
+
+            SearchRegionKind kind;
+            if (shape == 2) kind = SearchRegionKind.Circle;
+            else if (shape == 1 || Math.Abs(ang) > 1e-6) kind = SearchRegionKind.RotatedRect;
+            else kind = SearchRegionKind.Rect;
 
             return new SearchRegion
             {
-                Kind = SearchRegionKind.Rect,
+                Kind = kind,
                 Rect = new Rectangle((int)Math.Round(x - offsetX), (int)Math.Round(y - offsetY), w, h),
                 AngleDeg = ang
             };
@@ -121,12 +146,14 @@ namespace VisionPlatform.Flow
         /// <summary>是否需要真仿射：ROI 自身带角度，或位置修正带旋转。</summary>
         public bool NeedsAffine(FlowRunTransform t)
         {
+            if (Kind == SearchRegionKind.Circle) return false;   // 圆对旋转不敏感
             return RoiAffineMap.NeedsAffine(t, AngleDeg);
         }
 
         /// <summary>生效角度（度）= ROI 自身角度 + 位置修正角度。</summary>
         public double EffectiveAngle(FlowRunTransform t)
         {
+            if (Kind == SearchRegionKind.Circle) return 0.0;
             return RoiAffineMap.EffectiveAngle(t, AngleDeg);
         }
 
@@ -134,6 +161,7 @@ namespace VisionPlatform.Flow
         /// 整帧上的<b>轴对齐外接框</b>（已应用位置修正、已夹到图像内）。
         /// <para>给"只需要知道这块在哪"的算法用：图像滤波要按原位置贴回、形状/模板匹配内部
         /// 自己会搜角度（区域再旋转没有意义，反而让返回角度要多做一次换算）。</para>
+        /// <para>圆形时这里是圆的<b>外接框</b>——这类算法本身就要整块，圆形对它没有意义。</para>
         /// </summary>
         public Rectangle BoundsToFrame(FlowRunTransform t, int frameW, int frameH)
         {
@@ -151,7 +179,7 @@ namespace VisionPlatform.Flow
 
         /// <summary>
         /// 裁剪出<b>跟随工件姿态</b>的分析图：有旋转走真仿射旋正，否则整数裁剪。
-        /// <para>逐位置比对类算法（异常检测、字符识别）必须用它 —— 取外接框会让图仍是斜的，
+        /// <para>逐位置比对类算法（异常检测、字符识别、OCR-DL）必须用它 —— 取外接框会让图仍是斜的，
         /// 残余 5° 就足以让 256 网格上的特征错位 1.4 个 patch。</para>
         /// </summary>
         /// <param name="usedRect">
@@ -159,12 +187,45 @@ namespace VisionPlatform.Flow
         /// 后续 <see cref="MapToFrame"/> 必须传它，不能传 <see cref="Rect"/>（未夹边界，会偏）。
         /// </param>
         /// <param name="affine">是否走了真仿射。坐标映射和热图回贴都要按它分支。</param>
-        /// <returns>裁剪图；区域非法或越界时为 null。</returns>
-        public Bitmap Crop(Bitmap frame, FlowRunTransform t, out Rectangle usedRect, out bool affine)
+        /// <param name="maskOutside">
+        /// 圆形区域为 true 时，把圆外像素涂成背景均值，让逐位置算法"看不见"区域外内容。
+        /// <para>
+        /// 【为什么不默认开】<b>要写回整帧的算法不能开</b>（预处理、图像滤波）：涂过的像素会
+        /// 原样贴回，等于破坏图像。只有"只读、按区域内统计"的算法（异常检测、OCR、目标识别）才用它。
+        /// </para>
+        /// <para>
+        /// 【精度说明】这是<b>近似</b>：圆边界处涂色与真实内容交界会形成一条边缘，对边缘敏感的
+        /// 异常检测可能把它当成缺陷。要完全精确必须让原生算法接受掩膜（改 C++ 核心循环），
+        /// 不在本次范围。
+        /// </para>
+        /// </param>
+        /// <returns>裁剪图；区域非法或越界时为 null。调用方负责释放。</returns>
+        public Bitmap Crop(Bitmap frame, FlowRunTransform t, out Rectangle usedRect, out bool affine,
+                           bool maskOutside = false)
         {
             usedRect = Rectangle.Empty;
             affine = false;
             if (frame == null || IsEmpty) return null;
+
+            // 圆形：先按外接框裁，再把圆外涂掉（圆对旋转不敏感，不做仿射）
+            if (Kind == SearchRegionKind.Circle)
+            {
+                Rectangle box = BoundsToFrame(t, frame.Width, frame.Height);
+                if (box.IsEmpty) return null;
+
+                usedRect = box;
+                Bitmap crop = CropPlain(frame, box);
+                if (crop == null) return null;
+
+                if (maskOutside)
+                {
+                    // 圆心/半径按"实际生效"换算：外接框中心就是圆心（位置修正已含在 box 里）
+                    var c = new PointF(box.Width / 2f, box.Height / 2f);
+                    float r = Math.Min(box.Width, box.Height) / 2f;
+                    MaskCircleOutside(crop, c, r);
+                }
+                return crop;
+            }
 
             affine = NeedsAffine(t);
             if (!affine)
@@ -184,11 +245,16 @@ namespace VisionPlatform.Flow
         /// <param name="affine"><see cref="Crop"/> 的 out 参数。</param>
         public PointF MapToFrame(FlowRunTransform t, Rectangle usedRect, bool affine, double u, double v)
         {
+            if (Kind == SearchRegionKind.Circle)
+            {
+                // 圆走非仿射分支，局部坐标直接加外接框左上角
+                return new PointF((float)(usedRect.X + u), (float)(usedRect.Y + v));
+            }
             return RoiAffineMap.MapPoint(t, usedRect, AngleDeg, affine, u, v);
         }
 
         /// <summary>
-        /// 整帧上的点是否落在区域内（精确判定，含旋转）。
+        /// 整帧上的点是否落在区域内（精确判定，含旋转与圆形）。
         /// <para>做法是<b>逆变换回示教坐标再判</b>，而不是拿外接框判 —— 后者会让旋转 ROI 的
         /// 四个角多算进一大块，颜色提取的点过滤就会把区域外的目标也算进来。</para>
         /// <para>区域为空时返回 true（"不限制"的语义）。</para>
@@ -196,9 +262,31 @@ namespace VisionPlatform.Flow
         public bool ContainsPoint(FlowRunTransform t, double frameX, double frameY)
         {
             if (IsEmpty) return true;
-            if (t == null || !t.IsValid) return Rect.Contains((int)Math.Round(frameX), (int)Math.Round(frameY));
 
-            PointF p = t.ApplyInverseToPoint(frameX, frameY);
+            PointF p;
+            if (t != null && t.IsValid) p = t.ApplyInverseToPoint(frameX, frameY);
+            else p = new PointF((float)frameX, (float)frameY);
+
+            if (Kind == SearchRegionKind.Circle)
+            {
+                float dx = p.X - Center.X;
+                float dy = p.Y - Center.Y;
+                float r = Radius;
+                return dx * dx + dy * dy <= r * r;
+            }
+
+            // 旋转矩形：先把点绕中心逆旋转回"正放"坐标，再按轴对齐矩形判。
+            // 旧实现漏了这一步 —— 旋转 ROI 的点过滤实际按未旋转矩形算了。
+            if (Kind == SearchRegionKind.RotatedRect && Math.Abs(AngleDeg) > 1e-6)
+            {
+                double rad = -AngleDeg * Math.PI / 180.0;
+                double cos = Math.Cos(rad), sin = Math.Sin(rad);
+                float cx = Center.X, cy = Center.Y;
+                double lx = (p.X - cx) * cos - (p.Y - cy) * sin + cx;
+                double ly = (p.X - cx) * sin + (p.Y - cy) * cos + cy;
+                return Rect.Contains((int)Math.Round(lx), (int)Math.Round(ly));
+            }
+
             return Rect.Contains((int)Math.Round(p.X), (int)Math.Round(p.Y));
         }
 
@@ -239,6 +327,20 @@ namespace VisionPlatform.Flow
                 return list;
             }
 
+            // 圆形：画真正的圆（不是外接框），否则"画了圆却按方框显示"同样会误导
+            if (Kind == SearchRegionKind.Circle)
+            {
+                PointF cc = (t != null) ? RoiAffineMap.FrameCenter(t, Rect) : Center;
+                var circle = new CircleShape(cc, Radius);
+                circle.StrokeColor = FlowShapes.ColorRoi;
+                circle.LineWidth = FlowShapes.ThinLine;
+                circle.IsEditable = false;
+                circle.Name = FlowShapes.AuxContourName;
+                if (!string.IsNullOrEmpty(label)) circle.Label = label;
+                list.Add(circle);
+                return list;
+            }
+
             PointF center;
             float w, h, angle;
             if (!affine || t == null)
@@ -274,6 +376,56 @@ namespace VisionPlatform.Flow
             Rectangle real = Rectangle.Intersect(roi, new Rectangle(0, 0, src.Width, src.Height));
             if (real.Width <= 0 || real.Height <= 0) return null;
             return src.Clone(real, src.PixelFormat);
+        }
+
+        /// <summary>
+        /// 把圆外的像素涂成"圆外采样均值"，让逐位置比对类算法看不到区域外内容。
+        /// <para>
+        /// 【为什么不用纯黑】纯黑与真实内容在圆周上形成一条强边缘，对边缘敏感的异常检测
+        /// 会把它当成缺陷。用周边均值能把这条边降到最低（不消除，但不会误判成明显缺陷）。
+        /// </para>
+        /// <para>
+        /// 【只对"只读"算法用】涂过的图如果被贴回整帧（预处理 / 图像滤波），等于破坏图像。
+        /// </para>
+        /// </summary>
+        private static void MaskCircleOutside(Bitmap bmp, PointF center, float radius)
+        {
+            if (bmp == null || radius <= 0) return;
+
+            Color bg = EstimateOutsideColor(bmp, center, radius);
+
+            using (var g = Graphics.FromImage(bmp))
+            using (var path = new GraphicsPath())
+            {
+                // 外框 + 圆，Alternate 填充模式 → 只填「矩形减去圆」的部分
+                path.FillMode = FillMode.Alternate;
+                path.AddRectangle(new Rectangle(0, 0, bmp.Width, bmp.Height));
+                path.AddEllipse(center.X - radius, center.Y - radius, radius * 2f, radius * 2f);
+
+                using (var brush = new SolidBrush(bg))
+                    g.FillPath(brush, path);
+            }
+        }
+
+        /// <summary>采样圆外若干点估一个背景色（避免逐像素统计，5MP 也能瞬间完成）。</summary>
+        private static Color EstimateOutsideColor(Bitmap bmp, PointF center, float radius)
+        {
+            int rs = 0, gs = 0, bs = 0, n = 0;
+            float rr = radius * 1.08f;      // 稍微出圈一点，避开圆周上的真实边缘
+
+            for (int i = 0; i < 32; i++)
+            {
+                double a = i * Math.PI * 2.0 / 32.0;
+                int px = (int)Math.Round(center.X + rr * Math.Cos(a));
+                int py = (int)Math.Round(center.Y + rr * Math.Sin(a));
+                if (px < 0 || py < 0 || px >= bmp.Width || py >= bmp.Height) continue;
+
+                Color c = bmp.GetPixel(px, py);
+                rs += c.R; gs += c.G; bs += c.B; n++;
+            }
+
+            if (n == 0) return Color.Black;
+            return Color.FromArgb(rs / n, gs / n, bs / n);
         }
     }
 }
