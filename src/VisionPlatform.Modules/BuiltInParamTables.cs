@@ -468,6 +468,8 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Int("SearchY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("SearchW", "宽", 0, 100000, "0"));
             t.Fields.Add(Int("SearchH", "高", 0, 100000, "0"));
+            t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
+                "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"));
 
             t.Fields.Add(Group("匹配"));
             t.Fields.Add(Dbl("AngleStart", "起始角(°)", -360, 360, 2, 1m, "-10"));
@@ -506,6 +508,8 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Int("TemplateY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("TemplateW", "宽", 0, 100000, "0"));
             t.Fields.Add(Int("TemplateH", "高", 0, 100000, "0"));
+            t.Fields.Add(Dbl("TemplateAngle", "角度", -180, 180, 2, 1m, "0",
+                "模板区域自身的倾斜（度）。仅「旋转矩形」形状使用。"));
             t.Fields.Add(Note("0 = 整图；工件会移动时必须框选模板区域，否则匹配会漂移失败。"));
 
             t.Fields.Add(Group("搜索 ROI（宽或高为 0 = 整图）"));
@@ -517,6 +521,9 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Int("SearchY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("SearchW", "宽", 0, 100000, "0"));
             t.Fields.Add(Int("SearchH", "高", 0, 100000, "0"));
+            t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
+                "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"));
+
 
             t.Fields.Add(Group("匹配"));
             t.Fields.Add(Dbl("AngleStart", "起始角(°)", -360, 360, 2, 1m, "0"));
@@ -647,6 +654,8 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Int("RoiY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0"));
             t.Fields.Add(Int("RoiH", "高", 0, 100000, "0"));
+            t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
+                "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"));
 
             t.Fields.Add(Group("过滤（0 = 不限）"));
             t.Fields.Add(Dbl("MinArea", "最小面积", 0, 100000000, 0, 10m, "100"));

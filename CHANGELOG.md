@@ -3,6 +3,41 @@
 > 版本号规则见 [README「版本管理」](README.md#8-版本管理)。
 > 每次发布前用 `version.bat <版本>` 同步程序集版本与本文件顶部版本块。
 
+## 1.0.17.3 — 2026-11-29
+
+**圆形 ROI 的绘制链路补齐（此前只有显示、没有交互）。**
+
+1.0.17.2 只让画布**显示**已有的圆，但点「画几何」时仍然只能拖矩形 —— 因为
+`DrawShapeKind` 里根本没有 `Circle`，`FindDrawSpecs` 也不看 `RoiShape`。
+
+本次把 5 个环节全部接上：
+
+| 环节 | 之前 | 现在 |
+|---|---|---|
+| 形状枚举 | 只有 Rect/RotatedRect/Line/Ring | **+ `Circle`** |
+| 规格生成 | 不看 `RoiShape` | 按 `RoiShape`/`TemplateShape` 生成 `MakeCircle` |
+| 进入绘制 | 硬编码 `DrawRectangle` | `viewer.Mode = spec.Mode`（`DrawCircle`：按下定圆心、拖动定半径） |
+| 画完提交 | 只处理 Rect/RotatedRect/Line | **+ Circle**（带"直径太小"校验） |
+| 写回参数 | — | 圆 → 外接框 `X=Cx-r, Y=Cy-r, W=H=2r`（带位置修正逆变换） |
+
+**拖拽方式因此是真正的"画圆"**：按下定圆心、拖动定半径，不再是拖外接框。
+
+### 旋转矩形的角度补齐
+
+三种 ROI 组的语义不同，不能一刀切：
+
+| 组 | 默认 | 选了「旋转矩形」 |
+|---|---|---|
+| **模板区域**（`TemplateX`） | 轴对齐（匹配算法内部自带角度搜索，区域再旋转没意义） | 进 8 手柄编辑，写 `TemplateAngle` |
+| **ROI 裁剪**（`RoiX`） | **有 `RoiAngle` 就是带角度矩形**（OCR / 异常检测既有行为） | 同上 |
+| **搜索区域**（`SearchX`） | 恒为轴对齐 | 仍轴对齐（不挂角度键） |
+
+- 给 `Blob`、`ShapeMatch`/`TemplateMatch` 的搜索组补了 `RoiAngle`；`TemplateMatch` 的训练组补了 `TemplateAngle`。
+- **回归锁着"形状匹配 / NCC 的 ROI 必须是轴对齐"这两条断言**，改的时候踩到过：把 `RoiX` 组也降成矩形，
+  OCR 的"带角度矩形"断言立刻失败。现在按组区分。
+
+- 回归：SmokeAlgo **492/0**；SmokeUi **1166/6**。
+
 ## 1.0.17.2 — 2026-11-29
 
 **画布上的 ROI 轮廓按 `RoiShape` 画出圆形。**

@@ -1461,6 +1461,40 @@ namespace VisionPlatform.UI
                 return;
             }
 
+            if (kind == DrawShapeKind.Circle)
+            {
+                CircleShape circleShape = e.Shape as CircleShape;
+                if (circleShape == null) return;
+
+                float cd = circleShape.Radius * 2f;
+                if (cd < MinRoiSizePx)
+                {
+                    viewer.ClearShapes();
+                    viewer.Shapes.NotifyChanged();
+
+                    MessageBox.Show(this,
+                        string.Format("圆太小（直径 {0:F0} 像素，需 ≥ {1} 像素），已忽略，请重新拖动。",
+                            cd, MinRoiSizePx),
+                        "画几何", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                _roiPicking = false;
+                viewer.Mode = _modeBeforeRoi;
+                lblInfo.Text = _infoBeforeRoi;
+
+                // 外接框给 RoiPicked（其它订阅者按矩形理解即可），ShapePicked 传原始圆
+                RectangleF cb = circleShape.Bounds;
+                ShowRoiRect(cb);
+
+                EventHandler<RectangleF> hRoiC = RoiPicked;
+                if (hRoiC != null) hRoiC(this, cb);
+
+                EventHandler<ShapeEventArgs> hShapeC = ShapePicked;
+                if (hShapeC != null) hShapeC(this, new ShapeEventArgs(circleShape));
+                return;
+            }
+
             if (kind == DrawShapeKind.Line)
             {
                 LineSegmentShape lineShape = e.Shape as LineSegmentShape;

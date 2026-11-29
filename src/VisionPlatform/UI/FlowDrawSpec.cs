@@ -16,7 +16,10 @@ namespace VisionPlatform.UI
         Line,
 
         /// <summary>圆卡尺的环形 ROI（Cx / Cy / InnerRadius / OuterRadius）。</summary>
-        Ring
+        Ring,
+
+        /// <summary>圆形 ROI（外接框 X/Y/W/H；交互为"按下定圆心、拖动定半径"）。</summary>
+        Circle
     }
 
     /// <summary>
@@ -68,6 +71,20 @@ namespace VisionPlatform.UI
         public static DrawSpec MakeRect(string label, string x, string y, string w, string h)
         {
             return new DrawSpec(DrawShapeKind.Rect, InteractionMode.DrawRectangle, label, x,
+                x, y, w, h, null, null, null, null, null, null, null, null);
+        }
+
+        /// <summary>
+        /// 构造圆形 ROI 描述（参数仍是外接框 X/Y/W/H，运行时由 <c>RoiShape = 2</c> 解释为圆）。
+        /// <para>
+        /// 【为什么参数存外接框而不存圆心半径】与矩形组共用同一套键，换形状只改 <c>RoiShape</c>，
+        /// 旧方案不用迁移；圆心/半径只在写回时换算一次（见 <c>OnShapePicked</c>）。
+        /// </para>
+        /// <para>交互用 <see cref="InteractionMode.DrawCircle"/>：按下定圆心、拖动定半径。</para>
+        /// </summary>
+        public static DrawSpec MakeCircle(string label, string x, string y, string w, string h)
+        {
+            return new DrawSpec(DrawShapeKind.Circle, InteractionMode.DrawCircle, label, x,
                 x, y, w, h, null, null, null, null, null, null, null, null);
         }
 

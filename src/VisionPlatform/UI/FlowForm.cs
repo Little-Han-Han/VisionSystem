@@ -1522,8 +1522,10 @@ namespace VisionPlatform.UI
         /// </summary>
         private static readonly string[][] RectCandidates =
         {
-            new[] { "TemplateX", "TemplateY", "TemplateW", "TemplateH", "模板区域" },
+            new[] { "TemplateX", "TemplateY", "TemplateW", "TemplateH", "模板区域", "TemplateAngle" },
             new[] { "RoiX", "RoiY", "RoiW", "RoiH", "ROI 裁剪", "RoiAngle" },
+            // 搜索区域不挂角度：匹配算法内部自带角度搜索，区域再旋转没有意义，
+            // 反而让"返回角度"要多做一次换算（历史设计如此，回归也锁着这两条）
             new[] { "SearchX", "SearchY", "SearchW", "SearchH", "搜索区域" }
         };
 
@@ -1569,12 +1571,38 @@ namespace VisionPlatform.UI
 
                     string label = string.IsNullOrEmpty(groupTitle) ? c[4] : groupTitle;
 
-                    // 有角度键 → 旋转矩形；没有（旧配置 / 其余两组）→ 轴对齐矩形
+                    // 形状优先：RoiShape=2（圆形）→ 画布直接进"按下定圆心、拖动定半径"模式。
+                    // 模板组读 TemplateShape，其余读 RoiShape —— 与运行时 SearchRegion.FromNode 一致。
+                    string shapeKey = string.Equals(c[0], "TemplateX", StringComparison.Ordinal)
+                                      ? "TemplateShape" : "RoiShape";
+                    int shape = HasKey(table, shapeKey) ? node.GetInt(shapeKey, 0) : 0;
+
                     string angleKey = (c.Length > 5) ? c[5] : null;
-                    if (!string.IsNullOrEmpty(angleKey) && HasKey(table, angleKey))
+                    bool hasAngle = !string.IsNullOrEmpty(angleKey) && HasKey(table, angleKey);
+
+                    // 三组语义不同，不能一刀切：
+                    // · 模板区域（TemplateX）：默认必须轴对齐（匹配算法内部自带角度搜索），
+                    //   只有显式选「旋转矩形」才进旋转模式；
+                    // · ROI 裁剪（RoiX）：有 RoiAngle 就一直是带角度矩形（OCR/异常检测的既有行为）；
+                    // · 搜索区域（SearchX）：不挂角度键，恒为轴对齐。
+                    if (shape == 2)
+                    {
+                        result.Add(DrawSpec.MakeCircle(label, c[0], c[1], c[2], c[3]));
+                    }
+                    else if (string.Equals(c[0], "TemplateX", StringComparison.Ordinal))
+                    {
+                        result.Add(shape == 1 && hasAngle
+                            ? DrawSpec.MakeRotatedRect(label, c[0], c[1], c[2], c[3], angleKey)
+                            : DrawSpec.MakeRect(label, c[0], c[1], c[2], c[3]));
+                    }
+                    else if (hasAngle)
+                    {
                         result.Add(DrawSpec.MakeRotatedRect(label, c[0], c[1], c[2], c[3], angleKey));
+                    }
                     else
+                    {
                         result.Add(DrawSpec.MakeRect(label, c[0], c[1], c[2], c[3]));
+                    }
                 }
 
                 // 直线卡尺：扫描线段 X1 / Y1 / X2 / Y2（含带前缀的多组，如交点卡尺的 Line1X1 / Line2X1）
@@ -1628,6 +1656,7 @@ namespace VisionPlatform.UI
                 case DrawShapeKind.Line: return 3;
                 case DrawShapeKind.Ring: return 4;
                 case DrawShapeKind.RotatedRect: return 1;   // 与 RoiX 组同优先级，排在模板区域之后、搜索区域之前
+                case DrawShapeKind.Circle: return 2;        // 与矩形同优先级
                 default: return 9;
             }
         }
@@ -2715,6 +2744,35 @@ namespace VisionPlatform.UI
                 node.Set(spec.W, w);
                 node.Set(spec.H, h);
                 SyncAndReport(node, spec, string.Format("X={0}, Y={1}, {2}×{3}", x, y, w, h));
+            }
+            else if (spec.Kind == DrawShapeKind.Circle)
+            {
+                CircleShape cs = e.Shape as CircleShape;
+                if (cs == null) { _drawSpec = null; return; }
+
+                // 圆 → 外接框（参数存外接框，换形状只改 RoiShape，旧方案不用迁移）
+                float cr = cs.Radius;
+                int cx0 = (int)Math.Round(cs.Center.X - cr);
+                int cy0 = (int)Math.Round(cs.Center.Y - cr);
+                int cw0 = (int)Math.Round(cr * 2);
+                int ch0 = (int)Math.Round(cr * 2);
+
+                FlowRunTransform invC = DrawInverseTransform();
+                if (invC != null && cw0 > 0 && ch0 > 0)
+                {
+                    Rectangle back = invC.ApplyInverseToRect(new Rectangle(cx0, cy0, cw0, ch0));
+                    cx0 = back.X; cy0 = back.Y; cw0 = back.Width; ch0 = back.Height;
+                }
+                if (cx0 < 0) cx0 = 0;
+                if (cy0 < 0) cy0 = 0;
+                if (cw0 < 0) cw0 = 0;
+                if (ch0 < 0) ch0 = 0;
+
+                node.Set(spec.X, cx0);
+                node.Set(spec.Y, cy0);
+                node.Set(spec.W, cw0);
+                node.Set(spec.H, ch0);
+                SyncAndReport(node, spec, string.Format("X={0}, Y={1}, 直径 {2}", cx0, cy0, cw0));
             }
             else if (spec.Kind == DrawShapeKind.Line)
             {
