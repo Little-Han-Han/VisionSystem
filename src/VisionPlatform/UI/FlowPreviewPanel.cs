@@ -679,6 +679,12 @@ namespace VisionPlatform.UI
             viewer.Focus();
         }
 
+        /// <summary>把一行诊断文本显示在顶条（覆写当前提示，便于现场自查读到了什么）。</summary>
+        public void ShowHint(string text)
+        {
+            if (!string.IsNullOrEmpty(text)) lblInfo.Text = text;
+        }
+
         /// <summary>按几何类型给出拖拽提示语。</summary>
         private static string PromptFor(DrawShapeKind kind)
         {

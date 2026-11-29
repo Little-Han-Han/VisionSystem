@@ -2603,7 +2603,9 @@ namespace VisionPlatform.UI
         /// </summary>
         private void OnDrawRequested(object sender, EventArgs e)
         {
-            FlowNode node = _selectedNode ?? nodeParamPanel.Node;
+            // 优先用参数面板当前绑定的节点：用户改参数改的就是它，
+            // 而 _selectedNode 可能是画布侧缓存的另一个引用（对象不同步时读到的全是旧值）。
+            FlowNode node = nodeParamPanel.Node ?? _selectedNode;
             if (node == null)
             {
                 MessageBox.Show(this, "请先在画布上选中一个节点，再画几何。", "画几何",
@@ -2695,9 +2697,15 @@ namespace VisionPlatform.UI
             // 已有 ROI（尺寸有效）→ 进编辑态：显示出来、能拖能删，不重画。
             // 只有"这块区域还没设"时才进拖拽绘制，避免每次都要从头画一遍。
             if (HasExistingGeometry(spec.Current))
+            {
                 flowPreview.BeginEdit(spec);
+                flowPreview.ShowHint("已有区域：" + DescribeSpecValues(node, spec));
+            }
             else
+            {
                 flowPreview.BeginDraw(spec);
+                flowPreview.ShowHint("未读到区域：" + DescribeSpecValues(node, spec));
+            }
             SetStatus("请在预览区图像上拖动绘制「" + spec.Label + "」，按 Esc 取消");
         }
 
@@ -2716,6 +2724,35 @@ namespace VisionPlatform.UI
         private FlowRunTransform DrawInverseTransform()
         {
             return LiveTransform();
+        }
+
+        /// <summary>
+        /// 把该组当前的参数值拼成一行诊断文本，显示在预览区顶条。
+        /// <para>用于现场自查"到底读到了什么"——读 0 与"没进编辑态"是两类完全不同的故障。</para>
+        /// </summary>
+        private static string DescribeSpecValues(FlowNode node, DrawSpec spec)
+        {
+            if (node == null || spec == null) return "(无)";
+
+            if (spec.Kind == DrawShapeKind.Rect)
+            {
+                string shapeKey = spec.PrimaryKey == "TemplateX" ? "TemplateShape" : "RoiShape";
+                int sp = node.GetInt(shapeKey, 0);
+                string s2 = string.Format("形状={0} X={1} Y={2} 宽={3} 高={4}",
+                    sp, node.GetInt(spec.X, 0), node.GetInt(spec.Y, 0),
+                    node.GetInt(spec.W, 0), node.GetInt(spec.H, 0));
+                if (sp == 2)
+                    s2 += string.Format(" | 圆心=({0},{1}) 直径={2}",
+                        node.GetInt("RoiCx", 0), node.GetInt("RoiCy", 0), node.GetInt("RoiDiameter", 0));
+                return s2;
+            }
+
+            if (spec.Kind == DrawShapeKind.RotatedRect)
+                return string.Format("X={0} Y={1} 宽={2} 高={3} 角度={4}",
+                    node.GetInt(spec.X, 0), node.GetInt(spec.Y, 0),
+                    node.GetInt(spec.W, 0), node.GetInt(spec.H, 0), node.GetDouble(spec.Angle, 0));
+
+            return spec.Label ?? spec.PrimaryKey;
         }
 
         /// <summary>该组是否已经设过区域（宽或高 &gt; 0）。0 的语义是"整幅"，不该进编辑态。</summary>
