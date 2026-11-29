@@ -400,7 +400,8 @@ namespace VisionPlatform.Modules
                     // 模型目录名（相对 Models\Anomaly）；空 = 该目录下第一个可用模型
                     Add(list, "Model", "");
                     Add(list, "Device", "CPU");
-                    // 检测区域：宽或高为 0 = 整图
+                    // 检测区域：宽或高为 0 = 整图；形状 0 矩形 / 1 旋转矩形 / 2 圆形
+                    Add(list, "RoiShape", "0");
                     Add(list, "RoiX", "0");
                     Add(list, "RoiY", "0");
                     Add(list, "RoiW", "0");

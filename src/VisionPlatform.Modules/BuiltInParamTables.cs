@@ -509,6 +509,10 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Note("0 = 整图；工件会移动时必须框选模板区域，否则匹配会漂移失败。"));
 
             t.Fields.Add(Group("搜索 ROI（宽或高为 0 = 整图）"));
+            t.Fields.Add(Enum("RoiShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "圆形在「按区域内统计」的算法上近似生效（圆外涂背景均值），要写回原图的算法仍按外接框。"));
             t.Fields.Add(Int("SearchX", "X", 0, 100000, "0"));
             t.Fields.Add(Int("SearchY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("SearchW", "宽", 0, 100000, "0"));
@@ -635,6 +639,10 @@ namespace VisionPlatform.Modules
                 new[] { "亮目标", "暗目标" }, new[] { "Bright", "Dark" }));
 
             t.Fields.Add(Group("ROI（宽或高为 0 = 整图）"));
+            t.Fields.Add(Enum("RoiShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "圆形在「按区域内统计」的算法上近似生效（圆外涂背景均值），要写回原图的算法仍按外接框。"));
             t.Fields.Add(Int("RoiX", "X", 0, 100000, "0"));
             t.Fields.Add(Int("RoiY", "Y", 0, 100000, "0"));
             t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0"));
@@ -1063,6 +1071,10 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Int("MaxCount", "最多字符数", 1, 2000, "200", "超出部分被截断"));
 
             t.Fields.Add(Group("ROI（宽或高为 0 = 整帧）"));
+            t.Fields.Add(Enum("RoiShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "圆形在此节点近似生效：圆外像素被涂成背景均值，圆周附近可能有轻微误报。"));
             // RoiX/Y/W/H 是【真的生效】的：FlowRunner.ResolveRoi 已在读、轴对齐裁剪已工作，
             // 所以这四项必须保持可用 —— 顺手把它们也置灰会把唯一能用的功能关掉。
             t.Fields.Add(Int("RoiX", "X", 0, 100000, "0"));
@@ -1223,6 +1235,10 @@ namespace VisionPlatform.Modules
                 "加载多张 OK / NG 图片，逐张标注后训练 PaDiM 模型或验证现有模型"));
 
             t.Fields.Add(Group("检测区域（宽或高为 0 = 整图）"));
+            t.Fields.Add(Enum("RoiShape", "形状", "0",
+                new[] { "矩形", "旋转矩形", "圆形" },
+                new[] { "0", "1", "2" },
+                "圆形在此节点近似生效：圆外像素被涂成背景均值，圆周附近可能有轻微误报。"));
             t.Fields.Add(Int("RoiX", "X", -100000, 100000, "0"));
             t.Fields.Add(Int("RoiY", "Y", -100000, 100000, "0"));
             t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0",
