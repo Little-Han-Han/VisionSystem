@@ -1662,28 +1662,49 @@ namespace VisionPlatform.UI
             }
         }
 
+        /// <summary>
+        /// 读一个数值参数：<strong>优先取参数面板上显示的值</strong>，取不到再回退节点。
+        /// <para>
+        /// 【为什么这样】现场多次出现"面板显示 643、节点对象里读到 0"——
+        /// 面板绑定的节点与业务代码拿到的不是同一个实例。用户看到什么就该用什么，
+        /// 所以以面板为准；面板行不存在（如被条件显示隐藏）时再回退节点。
+        /// </para>
+        /// </summary>
+        private int ReadIntSmart(string key, FlowNode node, int def = 0)
+        {
+            if (nodeParamPanel != null)
+            {
+                string raw = nodeParamPanel.GetDisplayedValue(key);
+                int fromPanel;
+                if (!string.IsNullOrEmpty(raw)
+                    && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out fromPanel))
+                    return fromPanel;
+            }
+            return node != null ? node.GetInt(key, def) : def;
+        }
+
         /// <summary>读出节点当前的几何（图像坐标），用于菜单预览与进入绘制时的已有值显示；未设置时返回零几何。</summary>
-        private static IGeometryShape ReadCurrentGeometry(FlowNode node, DrawSpec spec)
+        private IGeometryShape ReadCurrentGeometry(FlowNode node, DrawSpec spec)
         {
             if (node == null) return null;
 
             if (spec.Kind == DrawShapeKind.Rect)
             {
-                float gx = (float)node.GetDouble(spec.X, 0.0);
-                float gy = (float)node.GetDouble(spec.Y, 0.0);
-                float gw = (float)node.GetDouble(spec.W, 0.0);
-                float gh = (float)node.GetDouble(spec.H, 0.0);
+                float gx = ReadIntSmart(spec.X, node);
+                float gy = ReadIntSmart(spec.Y, node);
+                float gw = ReadIntSmart(spec.W, node);
+                float gh = ReadIntSmart(spec.H, node);
 
                 // 形状 = 圆形时，画面上就该是圆（外接框 → 圆心 + 半径）。
                 // 拖拽仍然是"拖一个外接框"，语义与圆形一致（拖出来的矩形就是这个圆的外接框），
                 // 所以不需要另做一套圆形拖拽交互。
-                int shape = node.GetInt(spec.PrimaryKey == "TemplateX" ? "TemplateShape" : "RoiShape", 0);
+                int shape = ReadIntSmart(spec.PrimaryKey == "TemplateX" ? "TemplateShape" : "RoiShape", node);
                 if (shape == 2)
                 {
                     // 圆形优先用「圆心 + 直径」；旧方案只有外接框时用外接框换算
-                    int ccx = node.GetInt("RoiCx", int.MinValue);
-                    int ccy = node.GetInt("RoiCy", int.MinValue);
-                    int cdia = node.GetInt("RoiDiameter", 0);
+                    int ccx = ReadIntSmart("RoiCx", node, int.MinValue);
+                    int ccy = ReadIntSmart("RoiCy", node, int.MinValue);
+                    int cdia = ReadIntSmart("RoiDiameter", node, 0);
                     if (ccx != int.MinValue && ccy != int.MinValue && cdia > 0)
                         return new CircleShape(new PointF(ccx, ccy), cdia * 0.5f);
 
@@ -1721,7 +1742,7 @@ namespace VisionPlatform.UI
         }
 
         /// <summary>菜单项文字：组名 + 当前值，例如「搜索区域（120,80 240×160）」「扫描线段（100,100->300,100）」「环形 ROI（C=(320,240) 80~120）」。</summary>
-        private static string DescribeDrawSpec(FlowNode node, DrawSpec s)
+        private string DescribeDrawSpec(FlowNode node, DrawSpec s)
         {
             IGeometryShape cur = ReadCurrentGeometry(node, s);
             string value = "未设置";
@@ -2744,6 +2765,7 @@ namespace VisionPlatform.UI
                 if (sp == 2)
                     s2 += string.Format(" | 圆心=({0},{1}) 直径={2}",
                         node.GetInt("RoiCx", 0), node.GetInt("RoiCy", 0), node.GetInt("RoiDiameter", 0));
+                s2 += " | 节点内 RoiCx=" + node.GetString("RoiCx", "(无该键)");
                 return s2;
             }
 

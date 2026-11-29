@@ -125,6 +125,15 @@ namespace VisionPlatform.UI
             return _node != null && _node.FindParam(key) != null;
         }
 
+        /// <summary>
+        /// 读参数面板<strong>输入框里当前显示的值</strong>（绕过节点对象）。
+        /// 见 <see cref="ParamListControl.GetDisplayedValue"/>：用于"面板有值但节点读到 0"的场合。
+        /// </summary>
+        public string GetDisplayedValue(string key)
+        {
+            return _list != null ? _list.GetDisplayedValue(key) : null;
+        }
+
         string IParamValueStore.Get(string key)
         {
             return _node != null ? _node.GetString(key) : "";

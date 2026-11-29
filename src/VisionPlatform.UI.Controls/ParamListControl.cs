@@ -773,6 +773,39 @@ namespace VisionPlatform.UI
             RaiseParamsChanged();
         }
 
+        /// <summary>
+        /// 读某个参数<strong>输入框里当前显示的值</strong>（不经过节点对象）。
+        /// <para>
+        /// 【为什么要这个】现场出现过"面板显示 643、节点里读到 0"的情况——
+        /// 面板绑定的节点与业务代码拿到的节点不是同一个实例。以面板为准读值，
+        /// 才能保证"看到什么就用什么"。返回 null 表示该行不存在或不可解析。
+        /// </para>
+        /// </summary>
+        public string GetDisplayedValue(string key)
+        {
+            if (string.IsNullOrEmpty(key) || _inputs == null) return null;
+
+            foreach (Control c in _inputs)
+            {
+                NodeParamField f = c == null ? null : (c.Tag as NodeParamField);
+                if (f == null || !string.Equals(f.Key, key, StringComparison.Ordinal)) continue;
+
+                NumericUpDown num = c as NumericUpDown;
+                if (num != null) return num.Value.ToString(CultureInfo.InvariantCulture);
+
+                ComboBox cb = c as ComboBox;
+                if (cb != null)
+                {
+                    NodeParamOption op = cb.SelectedItem as NodeParamOption;
+                    return op != null ? op.Value : null;
+                }
+
+                TextBox tb = c as TextBox;
+                if (tb != null) return tb.Text;
+            }
+            return null;
+        }
+
         /// <summary>按 <see cref="NodeParamField.VisibleWhenKey"/> 判断这行该不该显示。</summary>
         private bool IsFieldVisible(NodeParamField f)
         {
