@@ -1727,6 +1727,28 @@ namespace VisionPlatform.UI
                 return new RotatedRectShape(new PointF(x + w * 0.5f, y + h * 0.5f), w, h, a);
             }
 
+            // 圆形：优先圆心+直径，没有则用外接框换算。
+            // 【必须有这个分支】Rect 分支里那段 shape==2 是历史写法（Kind=Rect + 形状圆形）；
+            // 自从 FindDrawSpecs 会直接产 MakeCircle（Kind=Circle），这里不处理就会一路落到底
+            // 返回 null —— 表现为"点画 ROI 拿不到已有几何、又进绘制模式"。
+            if (spec.Kind == DrawShapeKind.Circle)
+            {
+                int ccx2 = ReadIntSmart("RoiCx", node, int.MinValue);
+                int ccy2 = ReadIntSmart("RoiCy", node, int.MinValue);
+                int cdia2 = ReadIntSmart("RoiDiameter", node, 0);
+                if (ccx2 != int.MinValue && ccy2 != int.MinValue && cdia2 > 0)
+                    return new CircleShape(new PointF(ccx2, ccy2), cdia2 * 0.5f);
+
+                float cgx2 = ReadIntSmart(spec.X, node);
+                float cgy2 = ReadIntSmart(spec.Y, node);
+                float cgw2 = ReadIntSmart(spec.W, node);
+                float cgh2 = ReadIntSmart(spec.H, node);
+                if (cgw2 > 0f && cgh2 > 0f)
+                    return new CircleShape(new PointF(cgx2 + cgw2 * 0.5f, cgy2 + cgh2 * 0.5f),
+                                           Math.Min(cgw2, cgh2) * 0.5f);
+                return null;
+            }
+
             if (spec.Kind == DrawShapeKind.Line)
                 return new LineSegmentShape(
                     (float)node.GetDouble(spec.X1, 0.0),

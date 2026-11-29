@@ -3,6 +3,39 @@
 > 版本号规则见 [README「版本管理」](README.md#8-版本管理)。
 > 每次发布前用 `version.bat <版本>` 同步程序集版本与本文件顶部版本块。
 
+## 1.0.18.6 — 2026-11-29
+
+**找到真正的缺口：`ReadCurrentGeometry` 没有 `Circle` 分支。**
+
+自 1.0.17.3 起 `FindDrawSpecs` 会直接产出 `MakeCircle`（`Kind = Circle`），
+但几何读取只实现了 `Rect` / `RotatedRect` / `Line` / `Ring` —— **圆形一路落到底返回 `null`**：
+
+```csharp
+if (spec.Kind == DrawShapeKind.Rect) { ... }          // 圆形逻辑错误地藏在这里（Kind 是 Circle 时走不到）
+if (spec.Kind == DrawShapeKind.RotatedRect) { ... }
+if (spec.Kind == DrawShapeKind.Line) { ... }
+return new RingShape(...);                            // ← Circle 落到这里，拿到圆心/半径全 0 的环形
+```
+
+于是每次点「画 ROI」都判定"没有已有区域"，只能从头画。**补上 `Circle` 分支**：
+优先读 `RoiCx/RoiCy/RoiDiameter`，缺失时用外接框换算。
+
+### 新增确定性诊断工具
+
+`SmokeUi.exe --probe-roi` —— 造一个带 `RoiCx=643 / RoiCy=476 / RoiDiameter=579` 的节点，
+走「节点内 → SetNode → 面板控件 → GetDisplayedValue」全链路并打印每一步。实测输出：
+
+```
+1) node.GetString(RoiCx)       = 643
+2) panel.Node.GetInt(RoiCx)    = 643
+3) GetDisplayedValue(RoiCx)    = 643
+==> 通过
+```
+
+这条探针把"面板有值、代码读到 0"的排查从猜测变成可复现的验证。
+
+- 回归：SmokeAlgo **492/0**；SmokeUi **1166/6**。
+
 ## 1.0.18.5 — 2026-11-29
 
 **几何读取改为「以参数面板显示值为准」，彻底绕开"面板有值、节点读到 0"。**
