@@ -320,7 +320,8 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Enum("MorphOp", "运算", "0",
                 new[] { "无", "开运算", "闭运算" }, new[] { "0", "1", "2" }));
             t.Fields.Add(Int("MorphKsize", "核边长", 0, 31, "3", "奇数"));
-            AddSearchRegion(t);   // 统一的搜索区域参数组
+            AddSearchRegion(t);   // 统一的搜索区域参数组（含形状 / 圆心 / 直径）
+            t.Fields.Add(Note("把 ROI 收紧到码附近能明显提速并减少误检；ROI 太小（小于 16×16）会直接报错。"));
             return t;
         }
 
@@ -475,12 +476,14 @@ namespace VisionPlatform.Modules
                 new[] { "矩形", "旋转矩形", "圆形" },
                 new[] { "0", "1", "2" },
                 "圆形在此节点按外接框搜索（匹配算法内部自带角度搜索），仅影响显示与结果过滤。"));
-            t.Fields.Add(Int("SearchX", "X", 0, 100000, "0"));
-            t.Fields.Add(Int("SearchY", "Y", 0, 100000, "0"));
-            t.Fields.Add(Int("SearchW", "宽", 0, 100000, "0"));
-            t.Fields.Add(Int("SearchH", "高", 0, 100000, "0"));
-            t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
-                "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"));
+            // 与异常检测同一套规则：矩形/旋转矩形显示 X/Y/宽/高(+角度)，圆形显示圆心/直径
+            t.Fields.Add(When(Int("SearchX", "X", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("SearchY", "Y", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("SearchW", "宽", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("SearchH", "高", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
+                "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"),
+                "RoiShape", "0|1"));
             // 圆形专用（与上面的外接框是同一区域的两种表达）
             t.Fields.Add(When(Int("RoiCx", "圆心 X", -100000, 100000, "0", "圆心横坐标"), "RoiShape", "2"));
             t.Fields.Add(When(Int("RoiCy", "圆心 Y", -100000, 100000, "0", "圆心纵坐标"), "RoiShape", "2"));
@@ -532,10 +535,14 @@ namespace VisionPlatform.Modules
                 new[] { "矩形", "旋转矩形", "圆形" },
                 new[] { "0", "1", "2" },
                 "圆形在「按区域内统计」的算法上近似生效（圆外涂背景均值），要写回原图的算法仍按外接框。"));
-            t.Fields.Add(Int("SearchX", "X", 0, 100000, "0"));
-            t.Fields.Add(Int("SearchY", "Y", 0, 100000, "0"));
-            t.Fields.Add(Int("SearchW", "宽", 0, 100000, "0"));
-            t.Fields.Add(Int("SearchH", "高", 0, 100000, "0"));
+            // 与异常检测同一套规则
+            t.Fields.Add(When(Int("SearchX", "X", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("SearchY", "Y", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("SearchW", "宽", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("SearchH", "高", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiCx", "圆心 X", -100000, 100000, "0", "圆心横坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiCy", "圆心 Y", -100000, 100000, "0", "圆心纵坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiDiameter", "直径", 0, 200000, "0", "圆形直径（像素）；0 = 不限制"), "RoiShape", "2"));
             t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
                 "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"));
 
@@ -600,12 +607,8 @@ namespace VisionPlatform.Modules
         {
             var t = new NodeParamTable { Type = FlowNodeType.BarcodeRead, Title = "条码/二维码" };
 
-            t.Fields.Add(Group("搜索 ROI（宽或高为 0 = 整图）"));
-            t.Fields.Add(Int("RoiX", "X", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiY", "Y", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiH", "高", 0, 100000, "0"));
-            t.Fields.Add(Note("把 ROI 收紧到码附近能明显提速并减少误检；ROI 太小（小于 16×16）会直接报错。"));
+            // 搜索 ROI 由下方 AddSearchRegion(t) 统一生成（含形状 / 圆心 / 直径），
+            // 这里不再手写 —— 之前两处都定义 RoiX..RoiH，参数面板会出现两遍同样的输入框。
 
             t.Fields.Add(Group("码类型（单选，一种码只用一个节点）"));
             t.Fields.Add(Enum("CodeType", "码类型", "0",
@@ -665,12 +668,15 @@ namespace VisionPlatform.Modules
                 new[] { "矩形", "旋转矩形", "圆形" },
                 new[] { "0", "1", "2" },
                 "圆形在「按区域内统计」的算法上近似生效（圆外涂背景均值），要写回原图的算法仍按外接框。"));
-            t.Fields.Add(Int("RoiX", "X", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiY", "Y", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiH", "高", 0, 100000, "0"));
+            t.Fields.Add(When(Int("RoiX", "X", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiY", "Y", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiW", "宽", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiH", "高", 0, 100000, "0"), "RoiShape", "0|1"));
             t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 1m, "0",
                 "绕区域中心旋转。位置修正带旋转时，生效角度 = 本角度 + 修正角度。"));
+            t.Fields.Add(When(Int("RoiCx", "圆心 X", -100000, 100000, "0", "圆心横坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiCy", "圆心 Y", -100000, 100000, "0", "圆心纵坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiDiameter", "直径", 0, 200000, "0", "圆形直径（像素）；0 = 不限制"), "RoiShape", "2"));
 
             t.Fields.Add(Group("过滤（0 = 不限）"));
             t.Fields.Add(Dbl("MinArea", "最小面积", 0, 100000000, 0, 10m, "100"));
@@ -1101,10 +1107,10 @@ namespace VisionPlatform.Modules
                 "圆形在此节点近似生效：圆外像素被涂成背景均值，圆周附近可能有轻微误报。"));
             // RoiX/Y/W/H 是【真的生效】的：FlowRunner.ResolveRoi 已在读、轴对齐裁剪已工作，
             // 所以这四项必须保持可用 —— 顺手把它们也置灰会把唯一能用的功能关掉。
-            t.Fields.Add(Int("RoiX", "X", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiY", "Y", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiW", "宽", 0, 100000, "0"));
-            t.Fields.Add(Int("RoiH", "高", 0, 100000, "0"));
+            t.Fields.Add(When(Int("RoiX", "X", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiY", "Y", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiW", "宽", 0, 100000, "0"), "RoiShape", "0|1"));
+            t.Fields.Add(When(Int("RoiH", "高", 0, 100000, "0"), "RoiShape", "0|1"));
 
             // 【T04 已接通】RoiAngle 由 FlowRunner.RunOcr 读取，并进入 RoiAffineMap 的
             // 「生效角度 A = RoiAngle + dAngle」：裁剪、区域框、字符框全部按 A 走。
@@ -1112,6 +1118,9 @@ namespace VisionPlatform.Modules
             t.Fields.Add(Dbl("RoiAngle", "角度(°)", -180, 180, 2, 0.5m, "0",
                 "绕 ROI 中心；顺时针为正。运行时按「本角度 + 位置修正偏差角」仿射裁剪，"
                 + "字符框也跟着倾斜（不再按外接框裁）"));
+            t.Fields.Add(When(Int("RoiCx", "圆心 X", -100000, 100000, "0", "圆心横坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiCy", "圆心 Y", -100000, 100000, "0", "圆心纵坐标"), "RoiShape", "2"));
+            t.Fields.Add(When(Int("RoiDiameter", "直径", 0, 200000, "0", "圆形直径（像素）；0 = 不限制"), "RoiShape", "2"));
 
             // 【仍禁用】这两个按钮与画布顶条的「画 ROI」功能重叠，而顶条那条是**真的能用**的
             // （能画矩形 + 拖旋转手柄 + 松手落盘）。保留按钮但置灰并指明去处，
