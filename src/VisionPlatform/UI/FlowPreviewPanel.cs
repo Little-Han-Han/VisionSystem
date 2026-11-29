@@ -47,7 +47,17 @@ namespace VisionPlatform.UI
         // 旋转矩形的「编辑态」：画完不退出，用户可继续拖 8 个手柄改尺寸/角度（FR-07）。
         // 编辑期间必须保持 _roiPicking = true —— 否则 OnPullTick 会用运行帧把 ROI 冲掉。
         private bool _editingRotated;
-        private RotatedRectShape _editShape;                        // 编辑中的那个实例（就在 viewer.Shapes 里）
+
+        /// <summary>
+        /// 矩形 / 圆形编辑态：画完不退出，图形保持可拖动（拖手柄改尺寸、拖内部改位置），
+        /// 每次松手由 <see cref="OnViewerShapeCommitted"/> 落盘，点「完成」结束。
+        /// <para>
+        /// 【为什么必须有】之前画完立刻 <c>ShowRoiRect</c>：它会 <c>ClearShapes</c> 再造一个只读矩形 ——
+        /// 圆被换成外接矩形，而且可编辑图形没了，用户只能重画、没法拖。
+        /// </para>
+        /// </summary>
+        private bool _editingSimple;
+        private IGeometryShape _editShape;                          // 编辑中的那个实例（就在 viewer.Shapes 里；矩形/圆/旋转矩形都可能是）
 
         // FR-12：选中节点时叠加的 ROI 轮廓。ShowFrame 每 33 ms ClearShapes + 重新 Add，
         // 因此这里存的是「模板」，真图形每帧重放（与 _hlNodeId 的高亮机制同理）。
@@ -606,6 +616,7 @@ namespace VisionPlatform.UI
             _drawSpec = spec;
             _roiPicking = true;
             _editingRotated = false;      // 画完第一个图形后才进入编辑态（见 OnViewerShapeCreated）
+            _editingSimple = false;
             _editShape = null;
             SetDrawButtonText(false);
             _modeBeforeRoi = viewer.Mode;
@@ -672,9 +683,10 @@ namespace VisionPlatform.UI
         {
             if (!_roiPicking) return;
 
-            bool wasEditing = _editingRotated;
+            bool wasEditing = _editingRotated || _editingSimple;
             string info = _infoBeforeRoi;
 
+            _editingSimple = false;
             EndRoiPickSilently();
             viewer.ClearShapes();
             viewer.Shapes.NotifyChanged();
@@ -694,7 +706,7 @@ namespace VisionPlatform.UI
         {
             if (!_editingRotated) return;
 
-            RotatedRectShape keep = _editShape;
+            RotatedRectShape keep = _editShape as RotatedRectShape;
             string info = _infoBeforeRoi;
 
             EndRoiPickSilently();
@@ -1447,12 +1459,14 @@ namespace VisionPlatform.UI
                     return;
                 }
 
-                // 退出拖框：恢复原交互模式（给 Mode 赋值会顺带取消控件内部的绘制态）
-                _roiPicking = false;
-                viewer.Mode = _modeBeforeRoi;
-                lblInfo.Text = _infoBeforeRoi;
-
-                ShowRoiRect(r);
+                // 进编辑态：保留画出来的那个可编辑矩形，让用户能拖动 / 拖手柄调整。
+                // 不再 ShowRoiRect —— 它 ClearShapes 后放一个只读矩形，等于把可编辑图形删了。
+                _editingSimple = true;
+                _editShape = rectShape;
+                if (rectShape != null) rectShape.StrokeColor = UiTheme.ColorAccent;
+                SetDrawButtonText(true);
+                lblInfo.Text = "拖动图形调整位置 / 大小，点「完成」结束";
+                viewer.Shapes.NotifyChanged();
 
                 EventHandler<RectangleF> hRoi = RoiPicked;
                 if (hRoi != null) hRoi(this, r);
@@ -1479,14 +1493,16 @@ namespace VisionPlatform.UI
                     return;
                 }
 
-                _roiPicking = false;
-                viewer.Mode = _modeBeforeRoi;
-                lblInfo.Text = _infoBeforeRoi;
+                // 进编辑态：保留这个圆本体（IsEditable 默认 true），可拖动圆心、拖手柄改半径。
+                _editingSimple = true;
+                _editShape = circleShape;
+                circleShape.StrokeColor = UiTheme.ColorAccent;
+                SetDrawButtonText(true);
+                lblInfo.Text = "拖动圆心移动 / 拖边缘改半径，点「完成」结束";
+                viewer.Shapes.NotifyChanged();
 
                 // 外接框给 RoiPicked（其它订阅者按矩形理解即可），ShapePicked 传原始圆
                 RectangleF cb = circleShape.Bounds;
-                ShowRoiRect(cb);
-
                 EventHandler<RectangleF> hRoiC = RoiPicked;
                 if (hRoiC != null) hRoiC(this, cb);
 
@@ -1557,13 +1573,26 @@ namespace VisionPlatform.UI
         {
             if (!_roiPicking || !_editingRotated || _editShape == null) return;
 
-            _editShape.Label = FormatRotatedRoiLabel(_editShape.Width, _editShape.Height, _editShape.AngleDeg);
+            RotatedRectShape rr = _editShape as RotatedRectShape;
+            if (rr == null) return;
+            rr.Label = FormatRotatedRoiLabel(rr.Width, rr.Height, rr.AngleDeg);
         }
 
         /// <summary>松手 = 用户调整完了：把当前几何交给宿主落盘一次。</summary>
         private void OnViewerShapeCommitted(object sender, ShapeEventArgs e)
         {
-            if (!_roiPicking || !_editingRotated) return;
+            if (!_roiPicking) return;
+
+            // 矩形 / 圆形编辑态：每次松手把当前几何写回参数（画完那一次已经写过，这里是拖动后）
+            if (_editingSimple)
+            {
+                if (e == null || e.Shape == null) return;
+                EventHandler<ShapeEventArgs> hs = ShapePicked;
+                if (hs != null) hs(this, new ShapeEventArgs(e.Shape));
+                return;
+            }
+
+            if (!_editingRotated) return;
 
             RotatedRectShape rr = (e != null) ? e.Shape as RotatedRectShape : null;
             if (rr == null) return;
@@ -1613,9 +1642,40 @@ namespace VisionPlatform.UI
                 FinishRotatedRoiEdit();
                 return;
             }
+            if (_editingSimple)
+            {
+                FinishSimpleEdit();
+                return;
+            }
 
             EventHandler handler = RoiPickRequested;
             if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// 结束矩形 / 圆形编辑态：恢复交互模式与顶条文字，把图形留作叠加层。
+        /// <strong>不回滚</strong>已保存的参数（每次松手都已经落盘）。
+        /// </summary>
+        public void FinishSimpleEdit()
+        {
+            if (!_editingSimple) return;
+
+            IGeometryShape keep = _editShape;
+            string info = _infoBeforeRoi;
+            _editingSimple = false;
+            _editShape = null;
+
+            EndRoiPickSilently();
+            SetDrawButtonText(false);
+            lblInfo.Text = info;
+
+            // 留一个只读叠加层展示最终区域（圆形仍是圆，不会被换成外接矩形）
+            viewer.ClearShapes();
+            if (keep != null)
+            {
+                viewer.Shapes.Add(keep);
+                viewer.Shapes.NotifyChanged();
+            }
         }
 
         /// <summary>「载入图片」：选一张本地图片直接显示在预览区（不运行流程）。</summary>

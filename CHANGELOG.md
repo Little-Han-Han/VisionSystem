@@ -3,6 +3,38 @@
 > 版本号规则见 [README「版本管理」](README.md#8-版本管理)。
 > 每次发布前用 `version.bat <版本>` 同步程序集版本与本文件顶部版本块。
 
+## 1.0.18.1 — 2026-11-29
+
+**修掉"画完圆形变外接矩形"和"画完不能拖、只能重画"。**
+
+两个问题是同一个根因：`OnViewerShapeCreated` 里画完就调 `ShowRoiRect(cb)` ——
+
+```csharp
+private void ShowRoiRect(RectangleF rect)
+{
+    viewer.ClearShapes();                    // ← 把刚画的可编辑图形全清了
+    var shape = new RectangleShape(rect);    // ← 再造一个只读矩形
+    viewer.Shapes.Add(shape);
+}
+```
+
+于是：**圆被换成它的外接矩形**，而且**可编辑图形没了**（只剩只读叠加层），只能重画。
+
+改动：
+
+- **矩形 / 圆形画完不再调 `ShowRoiRect`**，保留画出来的那个图形本体（`IsEditable` 默认 true）。
+- 新增 `_editingSimple` 状态：画完进入编辑态，**拖动图形/手柄直接调整**，
+  每次松手由 `OnViewerShapeCommitted` 把当前几何写回参数（`ShapePicked`）。
+- 按钮变「**完成**」，点它或 Esc 结束编辑（`FinishSimpleEdit`），最终图形留作只读叠加层——
+  圆形仍然是圆，不会被换成外接矩形。
+- `_editShape` 从 `RotatedRectShape` 放宽到 `IGeometryShape`（矩形/圆/旋转矩形共用）。
+
+**顺带说明"模板区域"**：它只出现在**形状匹配 / 模板匹配**节点（`AnomalyDetect` 等没有
+`TemplateX`）。对这两个节点它是必需的——模板区域决定"拿哪块当模板"，
+`TemplateStore.Load` 用它校验"模板与当前 ROI 是否匹配"。搜索区域才是运行时找目标的范围。
+
+- 回归：SmokeAlgo **492/0**；SmokeUi **1166/6**。
+
 ## 1.0.18.0 — 2026-11-29
 
 **搜索区域按形状显示各自参数：矩形 X/Y/宽/高，旋转矩形 +角度，圆形 圆心/直径。**
