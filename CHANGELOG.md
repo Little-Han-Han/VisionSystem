@@ -3,6 +3,27 @@
 > 版本号规则见 [README「版本管理」](README.md#8-版本管理)。
 > 每次发布前用 `version.bat <版本>` 同步程序集版本与本文件顶部版本块。
 
+## 1.0.18.3 — 2026-11-29
+
+**点「画 ROI」不再清空重画：已有区域直接进编辑态，可拖可删。**
+
+之前不管有没有区域，点「画 ROI」一律走 `BeginDraw`：`ClearShapes` + 切到绘制模式 ——
+既看不到之前的框，鼠标一按还要从头画一遍。
+
+改动：
+
+- `FlowForm` 进入前判断 `HasExistingGeometry(spec.Current)`：
+  - **有区域（宽/高 > 0）→ `BeginEdit`**：显示现有图形、选中、`Select` 模式，直接拖动调整；
+  - **没有区域 → `BeginDraw`**：才进拖拽绘制。
+- 新增 `FlowPreviewPanel.BeginEdit(spec)`：不清空、不切绘制模式，只把现有图形放上去并选中
+  （不选中就没有手柄，还是拖不动）。
+- **按 `Delete` 删除该区域**：新增 `RoiCleared` 事件，宿主把该组参数清零
+  （`X/Y/W/H` + `RoiAngle` + `RoiCx/RoiCy/RoiDiameter`，**圆形字段必须一起清**，
+  否则 `SearchRegion.FromNode` 优先读圆心+直径，等于"删了还在"）。
+- **Esc / 「完成」** 结束编辑，图形留作只读叠加层。
+
+- 回归：SmokeAlgo **492/0**；SmokeUi **1166/6**。
+
 ## 1.0.18.2 — 2026-11-29
 
 **真正修好"画完不能拖、只能重绘"：绘制模式没有命中测试。**

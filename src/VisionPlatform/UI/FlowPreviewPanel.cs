@@ -644,6 +644,41 @@ namespace VisionPlatform.UI
             viewer.Focus();   // 让后续 Esc 落在视图上而不是按钮上
         }
 
+        /// <summary>
+        /// 进入「编辑已有几何」：<strong>不清空、不重画</strong>，直接把现有图形显示出来并选中，
+        /// 用户可拖动 / 拖手柄调整，点「完成」结束。
+        /// <para>
+        /// 【为什么要和 BeginDraw 分开】BeginDraw 会切到绘制模式，而绘制模式下
+        /// <c>OnMouseDown</c> 直接开始新图形、不做命中测试 —— 鼠标一按就把旧的值覆盖掉。
+        /// 现场要的是"点一下就能调整之前的 ROI"，不是"每次都从头画"。
+        /// </para>
+        /// </summary>
+        public void BeginEdit(DrawSpec spec)
+        {
+            if (_roiPicking || spec == null || spec.Current == null) return;
+
+            _drawSpec = spec;
+            _roiPicking = true;
+            _editingRotated = false;
+            _editingSimple = true;
+            _editShape = spec.Current;
+            _modeBeforeRoi = viewer.Mode;
+            _infoBeforeRoi = lblInfo.Text;
+
+            viewer.SuppressContextMenu = true;
+
+            viewer.ClearShapes();
+            spec.Current.StrokeColor = UiTheme.ColorAccent;
+            viewer.Shapes.Add(spec.Current);
+            viewer.Shapes.NotifyChanged();
+            viewer.SelectShape(spec.Current);          // 不选中就没有手柄
+
+            viewer.Mode = InteractionMode.Select;     // 选择模式才能拖
+            SetDrawButtonText(true);
+            lblInfo.Text = "拖动移动，拖手柄改尺寸；按 Delete 删除，点「完成」结束";
+            viewer.Focus();
+        }
+
         /// <summary>按几何类型给出拖拽提示语。</summary>
         private static string PromptFor(DrawShapeKind kind)
         {
@@ -1642,13 +1677,34 @@ namespace VisionPlatform.UI
         /// <summary>Esc：编辑态先退出编辑（值已保存），未画完的则整体取消。</summary>
         private void OnViewerKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.KeyCode == Keys.Delete && _editingSimple)
+            {
+                // 删除该区域：参数交给宿主清零（宽/高归零 = 整幅），图形就地清掉
+                EventHandler clr = RoiCleared;
+                if (clr != null) clr(this, EventArgs.Empty);
+
+                _editingSimple = false;
+                _editShape = null;
+                EndRoiPickSilently();
+                SetDrawButtonText(false);
+                viewer.ClearShapes();
+                viewer.Shapes.NotifyChanged();
+                lblInfo.Text = "已删除该区域（宽/高归零 = 整幅）";
+                e.Handled = true;
+                return;
+            }
+
             if (e.KeyCode != Keys.Escape || !_roiPicking) return;
 
             if (_editingRotated) FinishRotatedRoiEdit();
+            else if (_editingSimple) FinishSimpleEdit();
             else CancelRoiPick();
 
             e.Handled = true;
         }
+
+        /// <summary>用户在编辑态按 Delete：宿主负责把该组参数清空（宽/高归零 = 整幅）。</summary>
+        public event EventHandler RoiCleared;
 
         /// <summary>顶条「画 ROI」：只发请求，画哪一组由宿主决定（可能先弹菜单让用户选）。</summary>
         private void OnDrawRoiClick(object sender, EventArgs e)

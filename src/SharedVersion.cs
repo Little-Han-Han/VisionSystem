@@ -17,6 +17,6 @@
 //  - AssemblyInformationalVersion  产品版本（Application.ProductVersion）
 // =============================================================================
 
-[assembly: AssemblyVersion("1.0.18.2")]
-[assembly: AssemblyFileVersion("1.0.18.2")]
-[assembly: AssemblyInformationalVersion("1.0.18.2")]
+[assembly: AssemblyVersion("1.0.18.3")]
+[assembly: AssemblyFileVersion("1.0.18.3")]
+[assembly: AssemblyInformationalVersion("1.0.18.3")]

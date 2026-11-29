@@ -242,6 +242,7 @@ namespace VisionPlatform.UI
             // 它作用于预览图，放在预览区语义更贴切，也避免挤在「绑定与运行」分组里。
             // 画几何（矩形 ROI / 直线 / 圆环）统一走 ShapePicked；RoiPickRequested / RoiPickCancelled 保留兼容
             flowPreview.ShapePicked += OnShapePicked;
+            flowPreview.RoiCleared += OnRoiCleared;
             flowPreview.RoiPickRequested += OnDrawRequested;
             flowPreview.RoiPickCancelled += OnRoiPickCancelled;
 
@@ -2690,7 +2691,13 @@ namespace VisionPlatform.UI
 
             // 记住该节点的选择：下次点「画几何」直接沿用，不再弹菜单
             if (!string.IsNullOrEmpty(node.Id)) _roiLastGroup[node.Id] = spec.PrimaryKey;
-            flowPreview.BeginDraw(spec);
+
+            // 已有 ROI（尺寸有效）→ 进编辑态：显示出来、能拖能删，不重画。
+            // 只有"这块区域还没设"时才进拖拽绘制，避免每次都要从头画一遍。
+            if (HasExistingGeometry(spec.Current))
+                flowPreview.BeginEdit(spec);
+            else
+                flowPreview.BeginDraw(spec);
             SetStatus("请在预览区图像上拖动绘制「" + spec.Label + "」，按 Esc 取消");
         }
 
@@ -2711,12 +2718,46 @@ namespace VisionPlatform.UI
             return LiveTransform();
         }
 
+        /// <summary>该组是否已经设过区域（宽或高 &gt; 0）。0 的语义是"整幅"，不该进编辑态。</summary>
+        private static bool HasExistingGeometry(IGeometryShape g)
+        {
+            if (g == null) return false;
+            RectangleF b = g.Bounds;
+            return b.Width > 0.5f && b.Height > 0.5f;
+        }
+
         /// <summary>本帧有效的位姿变换（"ROI 偏移"模式才有；整图对齐返回 null）。</summary>
         private FlowRunTransform LiveTransform()
         {
             FlowRunResult last = (_controller != null) ? _controller.LastResult : null;
             if (last == null || !last.TransformValid || last.TransformWarped) return null;
             return last.Transform;
+        }
+
+        /// <summary>
+        /// 编辑态按 Delete：把当前这组区域清空（宽/高/直径归零 = 整幅）。
+        /// <para>
+        /// 【为什么连圆形字段一起清】只清外接框、不清圆心/直径的话，
+        /// 下次 <c>SearchRegion.FromNode</c> 会优先读圆心+直径，等于"删了还在"。
+        /// </para>
+        /// </summary>
+        private void OnRoiCleared(object sender, EventArgs e)
+        {
+            FlowNode node = _selectedNode ?? nodeParamPanel.Node;
+            DrawSpec spec = _drawSpec;
+            if (node == null || spec == null) return;
+
+            node.Set(spec.X, 0);
+            node.Set(spec.Y, 0);
+            node.Set(spec.W, 0);
+            node.Set(spec.H, 0);
+            if (!string.IsNullOrEmpty(spec.Angle)) node.Set(spec.Angle, 0);
+
+            node.Set("RoiCx", 0);
+            node.Set("RoiCy", 0);
+            node.Set("RoiDiameter", 0);
+
+            SyncAndReport(node, spec, "已清空（整幅）");
         }
 
         private void OnShapePicked(object sender, ShapeEventArgs e)
