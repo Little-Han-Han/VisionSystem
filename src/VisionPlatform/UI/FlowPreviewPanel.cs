@@ -1464,6 +1464,16 @@ namespace VisionPlatform.UI
                 _editingSimple = true;
                 _editShape = rectShape;
                 if (rectShape != null) rectShape.StrokeColor = UiTheme.ColorAccent;
+
+                // 【必须切回 Select】绘制模式下 OnMouseDown 直接 StartDrawing，
+                // 不做任何命中测试 —— 只要 Mode 还停在 DrawRectangle，鼠标一按就新建一个框，
+                // 永远选不中已有图形，表现就是"只能重绘、拖不动"。
+                viewer.Mode = InteractionMode.Select;
+
+                // 立即选中：StartSelectOrDrag 只对 IsSelected 的图形做手柄命中，
+                // 不选中就得"先点一下再拖"，用户会以为拖不动。
+                viewer.SelectShape(rectShape);
+
                 SetDrawButtonText(true);
                 lblInfo.Text = "拖动图形调整位置 / 大小，点「完成」结束";
                 viewer.Shapes.NotifyChanged();
@@ -1497,6 +1507,13 @@ namespace VisionPlatform.UI
                 _editingSimple = true;
                 _editShape = circleShape;
                 circleShape.StrokeColor = UiTheme.ColorAccent;
+
+                // 同矩形：不切回 Select 的话，鼠标一按又会画一个新圆（绘制模式无命中测试）
+                viewer.Mode = InteractionMode.Select;
+
+                // 同矩形：不选中就没有手柄，拖不动
+                viewer.SelectShape(circleShape);
+
                 SetDrawButtonText(true);
                 lblInfo.Text = "拖动圆心移动 / 拖边缘改半径，点「完成」结束";
                 viewer.Shapes.NotifyChanged();

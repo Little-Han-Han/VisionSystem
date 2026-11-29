@@ -3,6 +3,31 @@
 > 版本号规则见 [README「版本管理」](README.md#8-版本管理)。
 > 每次发布前用 `version.bat <版本>` 同步程序集版本与本文件顶部版本块。
 
+## 1.0.18.2 — 2026-11-29
+
+**真正修好"画完不能拖、只能重绘"：绘制模式没有命中测试。**
+
+1.0.18.1 只是把可编辑图形留住，但**模式没切回来**。`ImageViewer.OnMouseDown` 是这样的：
+
+```csharp
+if (IsDrawingMode(_mode))
+    StartDrawing(imagePt, e.Location);     // ← 绘制模式：按下就新建，不做任何命中测试
+else
+    StartSelectOrDrag(imagePt, e.Location);
+```
+
+只要 `Mode` 还停在 `DrawCircle` / `DrawRectangle`，鼠标每次按下都是**新建一个图形**，
+永远不可能拖到已有的 —— 现场表现就是"点画ROI后只能重绘（而且画出来还是拖不动）"。
+
+改动（只针对矩形 / 圆形，旋转矩形的 8 手柄编辑保持原样）：
+
+- 画完立刻 `viewer.Mode = InteractionMode.Select` —— 回到"选择并编辑已有图形"。
+- 画完立刻 `viewer.SelectShape(shape)` —— `StartSelectOrDrag` 只对 `IsSelected` 的图形做手柄命中，
+  不选中就得"先点一下再拖"，用户同样会以为拖不动。
+- 配合 1.0.18.1 的 `_editingSimple`：拖内部移动、拖手柄改尺寸/半径，松手即写回参数。
+
+- 回归：SmokeAlgo **492/0**；SmokeUi **1166/6**。
+
 ## 1.0.18.1 — 2026-11-29
 
 **修掉"画完圆形变外接矩形"和"画完不能拖、只能重画"。**
